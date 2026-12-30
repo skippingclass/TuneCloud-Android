@@ -1,11 +1,15 @@
 package com.tunecloud.app.ui.screens.nowplaying
 
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,9 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,8 +43,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -48,6 +55,7 @@ import com.tunecloud.app.player.PlaybackUiState
 import com.tunecloud.app.ui.components.ArtworkFallback
 import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.theme.DynamicPlayerColors
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
@@ -55,6 +63,8 @@ fun FloatingMiniPlayer(
     playbackState: PlaybackUiState,
     coverUrl: String?,
     dynamicColors: DynamicPlayerColors,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -63,14 +73,39 @@ fun FloatingMiniPlayer(
 ) {
     val song = playbackState.currentSong ?: return
     val haptic = LocalHapticFeedback.current
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-    val animatedOffsetX by animateFloatAsState(
-        targetValue = dragOffsetX,
+    val density = LocalDensity.current
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+
+    val animX by animateFloatAsState(
+        targetValue = dragX,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium,
         ),
         label = "miniDragX",
+    )
+    val animY by animateFloatAsState(
+        targetValue = dragY,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "miniDragY",
+    )
+
+    val playCorner by animateDpAsState(
+        targetValue = if (playbackState.isPlaying) 13.dp else 22.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "miniPlayCorner",
+    )
+    val waveAmp by animateFloatAsState(
+        targetValue = if (playbackState.isPlaying) 0.7f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "miniWaveAmp",
     )
 
     val progress = if (playbackState.durationMs > 0L) {
@@ -79,116 +114,178 @@ fun FloatingMiniPlayer(
         0f
     }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .offset { IntOffset(animatedOffsetX.roundToInt(), 0) }
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onExpand)
-            .pointerInput(song.id) {
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { _, dragAmount ->
-                        dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-140f, 140f)
-                    },
-                    onDragEnd = {
-                        when {
-                            dragOffsetX < -65f -> {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onSkipNext()
-                            }
-                            dragOffsetX > 65f -> {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onSkipPrevious()
-                            }
-                        }
-                        dragOffsetX = 0f
-                    },
-                    onDragCancel = { dragOffsetX = 0f },
-                )
-            },
-        shape = RoundedCornerShape(22.dp),
-        color = dynamicColors.surfaceContainer,
-        tonalElevation = 8.dp,
-        shadowElevation = 10.dp,
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CoverArtwork(
-                    coverArtId = song.coverArtId,
-                    coverArtUrl = coverUrl,
-                    contentDescription = song.title,
-                    shape = RoundedCornerShape(14.dp),
-                    sizePx = 220,
-                    fallback = ArtworkFallback.SONG,
-                    modifier = Modifier.size(48.dp),
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = dynamicColors.onSurface,
-                        maxLines = 1,
-                        modifier = Modifier.basicMarquee(),
-                    )
-                    Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = dynamicColors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+    val strokePx = with(density) { 2.5.dp.toPx() }
 
-                Spacer(Modifier.width(6.dp))
-
-                Surface(
-                    onClick = onTogglePlayPause,
-                    shape = RoundedCornerShape(if (playbackState.isPlaying) 14.dp else 50.dp),
-                    color = dynamicColors.accent,
-                    contentColor = dynamicColors.onAccent,
-                    modifier = Modifier.size(40.dp),
+    with(sharedTransitionScope) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .offset { IntOffset(animX.roundToInt(), animY.roundToInt()) }
+                .sharedBounds(
+                    sharedContentState = rememberSharedContentState(key = "player_container"),
+                    animatedVisibilityScope = animatedVisibilityScope,
+                    boundsTransform = { _, _ ->
+                        spring(
+                            dampingRatio = Spring.DampingRatioLowBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        )
+                    },
+                    resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+                )
+                .clip(RoundedCornerShape(22.dp))
+                .clickable(onClick = onExpand)
+                .pointerInput(song.id) {
+                    detectDragGestures(
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            if (abs(dragAmount.y) > abs(dragAmount.x) && dragAmount.y < 0f) {
+                                dragY = (dragY + dragAmount.y).coerceIn(-120f, 0f)
+                            } else if (abs(dragY) < 16f) {
+                                dragX = (dragX + dragAmount.x).coerceIn(-130f, 130f)
+                            }
+                        },
+                        onDragEnd = {
+                            when {
+                                dragY < -48f -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onExpand()
+                                }
+                                dragX < -65f -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSkipNext()
+                                }
+                                dragX > 65f -> {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSkipPrevious()
+                                }
+                            }
+                            dragX = 0f
+                            dragY = 0f
+                        },
+                        onDragCancel = {
+                            dragX = 0f
+                            dragY = 0f
+                        },
+                    )
+                },
+            shape = RoundedCornerShape(22.dp),
+            color = dynamicColors.surfaceContainer,
+            border = BorderStroke(0.8.dp, dynamicColors.hairlineBorder),
+            tonalElevation = 8.dp,
+            shadowElevation = 12.dp,
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    CoverArtwork(
+                        coverArtId = song.coverArtId,
+                        coverArtUrl = coverUrl,
+                        contentDescription = song.title,
+                        shape = RoundedCornerShape(13.dp),
+                        sizePx = 220,
+                        fallback = ArtworkFallback.SONG,
+                        modifier = Modifier
+                            .size(46.dp)
+                            .sharedElement(
+                                sharedContentState = rememberSharedContentState(key = "player_artwork_${song.id}"),
+                                animatedVisibilityScope = animatedVisibilityScope,
+                                boundsTransform = { _, _ ->
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    )
+                                },
+                            ),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
+                    ) {
+                        Text(
+                            text = song.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = dynamicColors.onSurface,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .sharedBounds(
+                                    sharedContentState = rememberSharedContentState(key = "player_title_${song.id}"),
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                )
+                                .basicMarquee(),
+                        )
+                        Text(
+                            text = song.artist,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = dynamicColors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onSkipPrevious,
+                        modifier = Modifier.size(34.dp),
+                    ) {
                         Icon(
-                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playbackState.isPlaying) "Пауза" else "Играть",
-                            modifier = Modifier.size(22.dp),
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = "Предыдущий трек",
+                            tint = dynamicColors.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    Surface(
+                        onClick = onTogglePlayPause,
+                        shape = RoundedCornerShape(playCorner),
+                        color = dynamicColors.accent,
+                        contentColor = dynamicColors.onAccent,
+                        modifier = Modifier.size(38.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playbackState.isPlaying) "Пауза" else "Играть",
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onSkipNext,
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Следующий трек",
+                            tint = dynamicColors.onSurface,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
 
-                IconButton(
-                    onClick = onSkipNext,
-                    modifier = Modifier.size(38.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Следующий трек",
-                        tint = dynamicColors.onSurface,
-                    )
-                }
+                LinearWavyProgressIndicator(
+                    progress = { progress },
+                    color = dynamicColors.accent,
+                    trackColor = Color.White.copy(alpha = 0.10f),
+                    stroke = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    trackStroke = Stroke(width = strokePx, cap = StrokeCap.Round),
+                    amplitude = { waveAmp },
+                    wavelength = 18.dp,
+                    waveSpeed = if (playbackState.isPlaying) 14.dp else 0.dp,
+                    stopSize = 0.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp)
+                        .height(5.dp),
+                )
+                Spacer(Modifier.height(3.dp))
             }
-
-            LinearProgressIndicator(
-                progress = { progress },
-                color = dynamicColors.accent,
-                trackColor = Color.White.copy(alpha = 0.12f),
-                strokeCap = StrokeCap.Round,
-                drawStopIndicator = {},
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp),
-            )
         }
     }
 }
