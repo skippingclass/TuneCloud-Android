@@ -38,6 +38,10 @@ object SubsonicAuth {
 }
 
 object SubsonicUrlBuilder {
+    // Stable random salt per app session so identical cover art requests produce identical URLs
+    // across Compose recompositions (preventing Coil crossfade flicker & redundant palette work).
+    private val coverSessionSalt: String = SubsonicAuth.generateSalt()
+
     fun buildCoverArtUrl(config: ServerConfig?, coverArtId: String?, size: Int = 600): String? {
         if (config == null || !config.isValid || coverArtId.isNullOrBlank()) return null
         val base = config.normalizedBaseUrl().toHttpUrlOrNull() ?: return null
@@ -46,7 +50,7 @@ object SubsonicUrlBuilder {
             .addPathSegment("getCoverArt.view")
             .addQueryParameter("id", coverArtId)
             .addQueryParameter("size", size.toString())
-        SubsonicAuth.authQueryParams(config).forEach { (k, v) ->
+        SubsonicAuth.authQueryParams(config, salt = coverSessionSalt).forEach { (k, v) ->
             builder.addQueryParameter(k, v)
         }
         return builder.build().toString()

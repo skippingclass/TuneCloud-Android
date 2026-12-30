@@ -184,7 +184,7 @@ fun FloatingMiniPlayer(
                         modifier = Modifier
                             .size(44.dp)
                             .sharedElement(
-                                sharedContentState = rememberSharedContentState(key = "player_artwork_${song.id}"),
+                                sharedContentState = rememberSharedContentState(key = "player_artwork"),
                                 animatedVisibilityScope = animatedVisibilityScope,
                                 boundsTransform = { _, _ ->
                                     spring(
@@ -206,7 +206,7 @@ fun FloatingMiniPlayer(
                             maxLines = 1,
                             modifier = Modifier
                                 .sharedBounds(
-                                    sharedContentState = rememberSharedContentState(key = "player_title_${song.id}"),
+                                    sharedContentState = rememberSharedContentState(key = "player_title"),
                                     animatedVisibilityScope = animatedVisibilityScope,
                                 )
                                 .basicMarquee(),

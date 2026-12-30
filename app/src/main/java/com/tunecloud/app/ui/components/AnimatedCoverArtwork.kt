@@ -58,8 +58,6 @@ fun AnimatedCoverArtwork(
     sizePx: Int = 1000,
     fallback: ArtworkFallback = ArtworkFallback.SONG,
 ) {
-    val showVideo = enabled && motionCover != null
-
     Box(modifier = modifier.clip(shape)) {
         CoverArtwork(
             coverArtId = coverArtId,
@@ -71,7 +69,7 @@ fun AnimatedCoverArtwork(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (showVideo && motionCover != null) {
+        if (enabled && motionCover != null) {
             MotionVideoOverlay(
                 motionCover = motionCover,
                 paused = paused,

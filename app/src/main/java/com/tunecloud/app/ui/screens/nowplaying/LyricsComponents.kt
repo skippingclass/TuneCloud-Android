@@ -279,13 +279,13 @@ internal fun RichLyricsBackdrop(
             val cacheKey = remember(coverArtId) {
                 coverArtId?.let { SubsonicUrlBuilder.coverCacheKey(it, 300) }
             }
-            val request = remember(coverArtUrl, cacheKey) {
+            val request = remember(cacheKey ?: coverArtUrl) {
                 ImageRequest.Builder(context)
                     .data(coverArtUrl)
                     .memoryCacheKey(cacheKey)
                     .diskCacheKey(cacheKey)
                     .size(300)
-                    .crossfade(300)
+                    .crossfade(false)
                     .build()
             }
             AsyncImage(

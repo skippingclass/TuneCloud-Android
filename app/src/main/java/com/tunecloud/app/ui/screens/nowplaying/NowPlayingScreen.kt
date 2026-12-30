@@ -585,7 +585,7 @@ private fun EditorialArtworkPlayer(
                             Modifier
                                 .fillMaxSize()
                                 .sharedElement(
-                                    sharedContentState = rememberSharedContentState(key = "player_artwork_${pageSong.id}"),
+                                    sharedContentState = rememberSharedContentState(key = "player_artwork"),
                                     animatedVisibilityScope = animatedVisibilityScope,
                                     boundsTransform = { _, _ ->
                                         spring(
@@ -660,7 +660,7 @@ private fun EditorialArtworkPlayer(
                                     maxLines = 1,
                                     modifier = Modifier
                                         .sharedBounds(
-                                            sharedContentState = rememberSharedContentState(key = "player_title_${song.id}"),
+                                            sharedContentState = rememberSharedContentState(key = "player_title"),
                                             animatedVisibilityScope = animatedVisibilityScope,
                                         )
                                         .basicMarquee(),

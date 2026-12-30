@@ -74,7 +74,7 @@ fun CoverArtwork(
                 modifier = Modifier.size(32.dp),
             )
         } else {
-            val request = remember(coverArtUrl, cacheKey) {
+            val request = remember(cacheKey ?: coverArtUrl) {
                 ImageRequest.Builder(context)
                     .data(coverArtUrl)
                     .apply {

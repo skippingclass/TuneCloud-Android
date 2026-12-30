@@ -53,5 +53,11 @@ class SubsonicAuthTest {
         assertEquals("tc_cover_al-15_600", SubsonicUrlBuilder.coverCacheKey("al-15", 600))
         assertEquals("tc_audio_99_ORIGINAL", SubsonicUrlBuilder.audioCacheKey("99", StreamQuality.ORIGINAL))
         assertEquals("tc_audio_99_OPUS_192", SubsonicUrlBuilder.audioCacheKey("99", StreamQuality.OPUS_192))
+
+        val cfg = ServerConfig("http://192.168.1.5:3000", "bob", "secret")
+        val url1 = SubsonicUrlBuilder.buildCoverArtUrl(cfg, "al-15", 600)
+        val url2 = SubsonicUrlBuilder.buildCoverArtUrl(cfg, "al-15", 600)
+        assertNotNull(url1)
+        assertEquals(url1, url2)
     }
 }
