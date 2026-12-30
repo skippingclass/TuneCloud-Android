@@ -56,6 +56,8 @@ import com.tunecloud.app.domain.model.AudioQuality
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.model.StreamQuality
+import com.tunecloud.app.domain.model.TrackRowStyle
+import com.tunecloud.app.ui.theme.LocalDesignSettings
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import java.util.Locale
 
@@ -107,7 +109,7 @@ fun SectionHeaderRow(
                     imageVector = icon,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(19.dp),
                 )
             }
             Text(
@@ -117,29 +119,25 @@ fun SectionHeaderRow(
             )
         }
         if (actionLabel != null && onActionClick != null) {
-            Surface(
-                onClick = onActionClick,
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = actionLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp),
+                )
             }
         }
     }
@@ -162,7 +160,7 @@ fun AudioQualityPill(
         color = if (highlight) accentColor.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.07f),
         border = BorderStroke(
             width = 0.8.dp,
-            color = if (highlight) accentColor.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.12f),
+            color = if (highlight) accentColor.copy(alpha = 0.36f) else Color.White.copy(alpha = 0.12f),
         ),
     ) {
         Row(
@@ -196,23 +194,24 @@ fun AlbumCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    showMetaFooter: Boolean = false,
 ) {
     val hairline = LocalHairlineBorder.current
     Column(
         modifier = modifier
-            .expressiveClickable(pressedScale = 0.95f, onClick = onClick)
+            .expressiveClickable(pressedScale = 0.955f, onClick = onClick)
             .padding(2.dp),
     ) {
         Surface(
-            shape = if (compact) RoundedCornerShape(14.dp) else RoundedCornerShape(18.dp),
-            border = BorderStroke(0.8.dp, hairline),
+            shape = if (compact) RoundedCornerShape(12.dp) else RoundedCornerShape(16.dp),
+            border = BorderStroke(0.7.dp, hairline),
             color = MaterialTheme.colorScheme.surfaceContainer,
         ) {
             CoverArtwork(
                 coverArtId = album.coverArtId,
                 coverArtUrl = coverUrl,
                 contentDescription = album.title,
-                shape = if (compact) RoundedCornerShape(14.dp) else RoundedCornerShape(18.dp),
+                shape = if (compact) RoundedCornerShape(12.dp) else RoundedCornerShape(16.dp),
                 sizePx = if (compact) 360 else 500,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -222,21 +221,45 @@ fun AlbumCard(
         Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
         Text(
             text = album.title,
-            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
+            style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = buildString {
-                append(album.artist)
-                album.year?.let { append(" · $it") }
+            text = if (showMetaFooter) {
+                album.artist
+            } else {
+                buildString {
+                    append(album.artist)
+                    album.year?.let { append(" · $it") }
+                }
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (showMetaFooter && !compact && (album.year != null || album.durationSec > 0)) {
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = album.year?.toString().orEmpty(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+                if (album.durationSec > 0) {
+                    Text(
+                        text = formatDurationSec(album.durationSec),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -247,53 +270,79 @@ fun ArtistRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val style = LocalDesignSettings.current.trackRowStyle
     val hairline = LocalHairlineBorder.current
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 4.dp)
-            .expressiveClickable(pressedScale = 0.98f, onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(0.8.dp, hairline),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+
+    if (style == TrackRowStyle.CARDS_NAMIDA) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 4.dp)
+                .expressiveClickable(pressedScale = 0.98f, onClick = onClick),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(0.8.dp, hairline),
         ) {
-            CoverArtwork(
-                coverArtId = artist.coverArtId,
-                coverArtUrl = coverUrl,
-                contentDescription = artist.name,
-                shape = CircleShape,
-                sizePx = 240,
-                fallback = ArtworkFallback.ARTIST,
-                modifier = Modifier.size(48.dp),
+            ArtistRowInner(artist, coverUrl)
+        }
+    } else {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 6.dp),
+            ) {
+                ArtistRowInner(artist, coverUrl)
+            }
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 76.dp, end = 16.dp),
+                thickness = 0.5.dp,
+                color = hairline.copy(alpha = 0.55f),
             )
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+        }
+    }
+}
+
+@Composable
+private fun ArtistRowInner(artist: Artist, coverUrl: String?) {
+    Row(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArtwork(
+            coverArtId = artist.coverArtId,
+            coverArtUrl = coverUrl,
+            contentDescription = artist.name,
+            shape = CircleShape,
+            sizePx = 240,
+            fallback = ArtworkFallback.ARTIST,
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (artist.albumCount > 0) {
                 Text(
-                    text = artist.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = "${artist.albumCount} альб.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (artist.albumCount > 0) {
-                    Text(
-                        text = "${artist.albumCount} альб.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         }
     }
 }
 
 /**
- * Namida-inspired tonal rounded card row with live EQ animation, lossless tag,
- * tabular duration, and optional inline heart toggle.
+ * Dual-style track row driven by Design Lab:
+ * - CLEAN_SPOTIFY (Default): clean borderless TuneCloud / Spotify list row with razor-thin hairline divider.
+ * - CARDS_NAMIDA: individual rounded tonal card with hairline border.
  */
 @Composable
 fun SongListRow(
@@ -305,162 +354,218 @@ fun SongListRow(
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     showCover: Boolean = true,
+    showDivider: Boolean = true,
     trackNumberOverride: Int? = null,
     onToggleStar: (() -> Unit)? = null,
 ) {
+    val style = LocalDesignSettings.current.trackRowStyle
     val hairline = LocalHairlineBorder.current
-    val containerColor = if (isCurrent) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainer
-    }
-    val borderColor = if (isCurrent) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-    } else {
-        hairline
-    }
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .expressiveClickable(pressedScale = 0.985f, onClick = onClick),
-        color = containerColor,
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(0.8.dp, borderColor),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    if (style == TrackRowStyle.CARDS_NAMIDA) {
+        val containerColor = if (isCurrent) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
+        val borderColor = if (isCurrent) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        } else {
+            hairline
+        }
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(vertical = 3.dp)
+                .expressiveClickable(pressedScale = 0.985f, onClick = onClick),
+            color = containerColor,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(0.8.dp, borderColor),
         ) {
-            if (showCover) {
-                Box(contentAlignment = Alignment.Center) {
-                    CoverArtwork(
-                        coverArtId = song.coverArtId,
-                        coverArtUrl = coverUrl,
-                        contentDescription = song.title,
-                        shape = RoundedCornerShape(11.dp),
-                        sizePx = 200,
-                        fallback = ArtworkFallback.SONG,
-                        modifier = Modifier.size(48.dp),
-                    )
-                    if (isCurrent) {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(Color.Black.copy(alpha = 0.55f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AnimatedEqBars(
-                                isPlaying = isPlaying,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-            } else {
-                Box(
-                    modifier = Modifier.width(34.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isCurrent) {
+            SongRowContent(
+                song = song,
+                coverUrl = coverUrl,
+                isCurrent = isCurrent,
+                isPlaying = isPlaying,
+                showCover = showCover,
+                trackNumberOverride = trackNumberOverride,
+                onToggleStar = onToggleStar,
+                onMoreClick = onMoreClick,
+                horizontalPadding = 10.dp,
+            )
+        }
+    } else {
+        // Clean Spotify / TuneCloud borderless track row
+        val activeBg = if (isCurrent) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+        } else {
+            Color.Transparent
+        }
+        Column(modifier = modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(activeBg)
+                    .clickable(onClick = onClick),
+            ) {
+                SongRowContent(
+                    song = song,
+                    coverUrl = coverUrl,
+                    isCurrent = isCurrent,
+                    isPlaying = isPlaying,
+                    showCover = showCover,
+                    trackNumberOverride = trackNumberOverride,
+                    onToggleStar = onToggleStar,
+                    onMoreClick = onMoreClick,
+                    horizontalPadding = 8.dp,
+                )
+            }
+            if (showDivider) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(
+                        start = if (showCover) 66.dp else 44.dp,
+                        end = 12.dp,
+                    ),
+                    thickness = 0.5.dp,
+                    color = hairline.copy(alpha = 0.50f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongRowContent(
+    song: Song,
+    coverUrl: String?,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    showCover: Boolean,
+    trackNumberOverride: Int?,
+    onToggleStar: (() -> Unit)?,
+    onMoreClick: () -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = horizontalPadding, end = 2.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showCover) {
+            Box(contentAlignment = Alignment.Center) {
+                CoverArtwork(
+                    coverArtId = song.coverArtId,
+                    coverArtUrl = coverUrl,
+                    contentDescription = song.title,
+                    shape = RoundedCornerShape(10.dp),
+                    sizePx = 200,
+                    fallback = ArtworkFallback.SONG,
+                    modifier = Modifier.size(46.dp),
+                )
+                if (isCurrent) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.55f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         AnimatedEqBars(
                             isPlaying = isPlaying,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
                         )
-                    } else {
-                        Text(
-                            text = (trackNumberOverride ?: song.trackNumber)?.toString() ?: "•",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 }
-                Spacer(Modifier.width(6.dp))
             }
+            Spacer(Modifier.width(12.dp))
+        } else {
+            Box(
+                modifier = Modifier.width(30.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isCurrent) {
+                    AnimatedEqBars(
+                        isPlaying = isPlaying,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Text(
+                        text = (trackNumberOverride ?: song.trackNumber)?.toString() ?: "•",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+        }
 
-            Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = song.title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (song.audioQuality.isLossless) {
+                    Text(
+                        text = song.audioQuality.suffix.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    )
+                }
                 Text(
-                    text = song.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                    ),
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    text = buildString {
+                        append(song.artist)
+                        if (showCover && song.album.isNotBlank()) {
+                            append(" · ${song.album}")
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (song.audioQuality.isLossless) {
-                        Surface(
-                            shape = RoundedCornerShape(5.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                        ) {
-                            Text(
-                                text = song.audioQuality.suffix.uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
-                    Text(
-                        text = buildString {
-                            append(song.artist)
-                            if (showCover && song.album.isNotBlank()) {
-                                append(" · ${song.album}")
-                            }
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
+        }
 
-            Spacer(Modifier.width(6.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = formatDurationSec(song.durationSec),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (onToggleStar != null) {
-                    Icon(
-                        imageVector = if (song.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "Избранное",
-                        tint = if (song.starred) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                        },
-                        modifier = Modifier
-                            .padding(top = 3.dp)
-                            .size(16.dp)
-                            .clickable(onClick = onToggleStar),
-                    )
-                }
-            }
-
-            IconButton(
-                onClick = onMoreClick,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MoreVert,
-                    contentDescription = "Ещё",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+        Spacer(Modifier.width(8.dp))
+        if (onToggleStar != null && song.starred) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = "В избранном",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(15.dp)
+                    .clickable(onClick = onToggleStar),
+            )
+        }
+        Text(
+            text = formatDurationSec(song.durationSec),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+        )
+        IconButton(
+            onClick = onMoreClick,
+            modifier = Modifier.size(34.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "Ещё",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
