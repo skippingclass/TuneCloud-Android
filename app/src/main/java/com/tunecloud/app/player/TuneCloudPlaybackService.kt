@@ -132,7 +132,7 @@ class TuneCloudPlaybackService : MediaSessionService() {
         val shuffleButton = CommandButton.Builder(
             if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
         )
-            .setDisplayName("Перемешать")
+            .setDisplayName(getString(R.string.common_shuffle))
             .setSessionCommand(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
             .build()
 
@@ -142,7 +142,7 @@ class TuneCloudPlaybackService : MediaSessionService() {
             else -> CommandButton.ICON_REPEAT_OFF
         }
         val repeatButton = CommandButton.Builder(repeatIcon)
-            .setDisplayName("Повтор")
+            .setDisplayName(getString(R.string.common_repeat))
             .setSessionCommand(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
             .build()
 

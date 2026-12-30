@@ -1,6 +1,13 @@
 package com.tunecloud.app.ui.screens.settings
 
+import android.content.Context
 import android.os.Build
+import com.tunecloud.app.R
+import com.tunecloud.app.domain.model.AppLanguage
+import com.tunecloud.app.ui.theme.localizedLabel
+import com.tunecloud.app.ui.theme.localizedResourcesFor
+import com.tunecloud.app.ui.theme.tr
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +97,7 @@ data class SettingsUiState(
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val settingsRepository: SettingsRepository,
     private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
@@ -97,6 +105,8 @@ class SettingsViewModel @Inject constructor(
     private val imageLoader: ImageLoader,
     private val playerController: PlayerController,
 ) : ViewModel() {
+
+    private fun res() = localizedResourcesFor(appContext, _uiState.value.settings.appLanguage)
 
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -130,12 +140,13 @@ class SettingsViewModel @Inject constructor(
     fun setLiquidAmbienceEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepository.setLiquidAmbienceEnabled(enabled) }
     fun setShowLyricsPreviewCard(enabled: Boolean) = viewModelScope.launch { settingsRepository.setShowLyricsPreviewCard(enabled) }
     fun setAnimatedCoversEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimatedCoversEnabled(enabled) }
+    fun setAppLanguage(language: AppLanguage) = viewModelScope.launch { settingsRepository.setAppLanguage(language) }
 
     fun clearAudioCache() {
         viewModelScope.launch {
             audioCacheManager.clearCache()
             refreshCacheSizes()
-            _uiState.update { it.copy(statusMessage = "Аудио-кэш очищен") }
+            _uiState.update { it.copy(statusMessage = res().getString(R.string.settings_status_audio_cleared)) }
         }
     }
 
@@ -144,7 +155,7 @@ class SettingsViewModel @Inject constructor(
             imageLoader.memoryCache?.clear()
             imageLoader.diskCache?.clear()
             refreshCacheSizes()
-            _uiState.update { it.copy(statusMessage = "Кэш обложек очищен") }
+            _uiState.update { it.copy(statusMessage = res().getString(R.string.settings_status_images_cleared)) }
         }
     }
 
@@ -155,13 +166,15 @@ class SettingsViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             scanStatus = status,
-                            statusMessage = "Рескан библиотеки запущен",
+                            statusMessage = res().getString(R.string.settings_status_scan_started),
                         )
                     }
                     pollScanUntilDone()
                 },
                 onFailure = { e ->
-                    _uiState.update { it.copy(statusMessage = "Ошибка рескана: ${e.message}") }
+                    _uiState.update {
+                        it.copy(statusMessage = res().getString(R.string.settings_status_scan_error, e.message.orEmpty()))
+                    }
                 },
             )
         }
@@ -200,7 +213,7 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(scanStatus = status) }
                 if (!status.scanning) {
                     _uiState.update {
-                        it.copy(statusMessage = "Рескан завершён · проиндексировано треков: ${status.count}")
+                        it.copy(statusMessage = res().getString(R.string.settings_status_scan_done, status.count))
                     }
                     return@launch
                 }
@@ -234,10 +247,10 @@ fun SettingsScreen(
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
                 }
                 Spacer(Modifier.width(4.dp))
-                Text("Настройки", style = MaterialTheme.typography.headlineMedium)
+                Text(tr(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
             }
         }
 
@@ -259,13 +272,30 @@ fun SettingsScreen(
             }
         }
 
-        // --- Player & Interface Customization (Locked in: Editorial, Clean List, Floating Pill) ---
+        // --- Player & Interface Customization ---
         item {
             SettingsCard(
-                title = "Плеер и интерфейс",
+                title = tr(R.string.settings_section_player),
                 icon = Icons.Rounded.AutoAwesome,
             ) {
-                DesignSectionLabel("Стиль сикбара")
+                DesignSectionLabel(tr(R.string.settings_language))
+                Spacer(Modifier.height(6.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AppLanguage.entries.forEach { lang ->
+                        DesignChoicePill(
+                            label = lang.localizedLabel(),
+                            selected = s.appLanguage == lang,
+                            onClick = { viewModel.setAppLanguage(lang) },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                DesignSectionLabel(tr(R.string.settings_seekbar_style))
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -273,7 +303,7 @@ fun SettingsScreen(
                 ) {
                     SeekBarStyle.entries.forEach { style ->
                         DesignChoicePill(
-                            label = style.label,
+                            label = style.localizedLabel(),
                             selected = s.seekBarStyle == style,
                             onClick = { viewModel.setSeekBarStyle(style) },
                         )
@@ -282,7 +312,7 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                DesignSectionLabel("Шрифт")
+                DesignSectionLabel(tr(R.string.settings_font))
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -290,7 +320,7 @@ fun SettingsScreen(
                 ) {
                     AppFontStyle.entries.forEach { font ->
                         DesignChoicePill(
-                            label = font.label,
+                            label = font.localizedLabel(),
                             selected = s.fontStyle == font,
                             onClick = { viewModel.setFontStyle(font) },
                         )
@@ -303,22 +333,22 @@ fun SettingsScreen(
                 )
 
                 DesignSwitchRow(
-                    title = "Живой Ambient-фон (орбы от обложки)",
-                    subtitle = "Медленное свечение в плеере и караоке-текстах",
+                    title = tr(R.string.settings_ambient_title),
+                    subtitle = tr(R.string.settings_ambient_subtitle),
                     checked = s.liquidAmbienceEnabled,
                     onCheckedChange = viewModel::setLiquidAmbienceEnabled,
                 )
                 Spacer(Modifier.height(8.dp))
                 DesignSwitchRow(
-                    title = "Карточка превью текста под плеером",
-                    subtitle = "Живая карточка синхро-текста при скролле вниз",
+                    title = tr(R.string.settings_lyrics_card_title),
+                    subtitle = tr(R.string.settings_lyrics_card_subtitle),
                     checked = s.showLyricsPreviewCard,
                     onCheckedChange = viewModel::setShowLyricsPreviewCard,
                 )
                 Spacer(Modifier.height(8.dp))
                 DesignSwitchRow(
-                    title = "Анимированные обложки Apple Music",
-                    subtitle = "Живые видео-обложки альбомов из TuneCloud",
+                    title = tr(R.string.settings_animated_covers_title),
+                    subtitle = tr(R.string.settings_animated_covers_subtitle),
                     checked = s.animatedCoversEnabled,
                     onCheckedChange = viewModel::setAnimatedCoversEnabled,
                 )
@@ -328,7 +358,7 @@ fun SettingsScreen(
         // Theme & Material You
         item {
             SettingsCard(
-                title = "Тема и цвета",
+                title = tr(R.string.settings_section_theme),
                 icon = Icons.Rounded.Palette,
             ) {
                 ThemeMode.entries.forEach { mode ->
@@ -344,7 +374,7 @@ fun SettingsScreen(
                             onClick = { viewModel.setThemeMode(mode) },
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+                        Text(mode.localizedLabel(), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
 
@@ -354,8 +384,8 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.outlineVariant,
                     )
                     DesignSwitchRow(
-                        title = "Цвета Material You от обоев",
-                        subtitle = "Без этой опции интерфейс мягко окрашивается в тон обложки",
+                        title = tr(R.string.settings_dynamic_colors_title),
+                        subtitle = tr(R.string.settings_dynamic_colors_subtitle),
                         checked = s.useDynamicWallpaperColors,
                         onCheckedChange = viewModel::setUseDynamicWallpaperColors,
                     )
@@ -366,7 +396,7 @@ fun SettingsScreen(
         // Stream quality
         item {
             SettingsCard(
-                title = "Качество стрима и транскодинг",
+                title = tr(R.string.settings_section_quality),
                 icon = Icons.Rounded.HighQuality,
             ) {
                 StreamQuality.entries.forEach { quality ->
@@ -382,7 +412,7 @@ fun SettingsScreen(
                             onClick = { viewModel.setStreamQuality(quality) },
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text(quality.label, style = MaterialTheme.typography.bodyLarge)
+                        Text(quality.localizedLabel(), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
@@ -391,11 +421,11 @@ fun SettingsScreen(
         // Cache management
         item {
             SettingsCard(
-                title = "Кэш и хранилище",
+                title = tr(R.string.settings_section_cache),
                 icon = Icons.Rounded.CleaningServices,
             ) {
                 Text(
-                    text = "Лимит аудио-кэша (LRU): ${s.audioCacheMaxMb} MB",
+                    text = tr(R.string.settings_audio_cache_limit, s.audioCacheMaxMb),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Slider(
@@ -413,14 +443,14 @@ fun SettingsScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Аудио (${formatBytes(state.audioCacheBytes)})")
+                        Text(tr(R.string.settings_clear_audio, formatBytes(state.audioCacheBytes)))
                     }
                     FilledTonalButton(
                         onClick = viewModel::clearImageCache,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("Обложки (${formatBytes(state.imageCacheBytes)})")
+                        Text(tr(R.string.settings_clear_images, formatBytes(state.imageCacheBytes)))
                     }
                 }
             }
@@ -429,13 +459,13 @@ fun SettingsScreen(
         // Server & Rescan
         item {
             SettingsCard(
-                title = "Сервер TuneCloud",
+                title = tr(R.string.settings_section_server),
                 icon = Icons.Rounded.Dns,
             ) {
                 state.serverConfig?.let { cfg ->
                     Text(cfg.baseUrl, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "Пользователь: ${cfg.username}",
+                        text = tr(R.string.settings_server_user, cfg.username),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -453,11 +483,11 @@ fun SettingsScreen(
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(10.dp))
-                        Text("Сканирование (${state.scanStatus.count})...")
+                        Text(tr(R.string.settings_scanning, state.scanStatus.count))
                     } else {
                         Icon(Icons.Rounded.Refresh, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text("Рескан библиотеки (startScan)")
+                        Text(tr(R.string.settings_rescan))
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -472,7 +502,7 @@ fun SettingsScreen(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Выйти с сервера")
+                    Text(tr(R.string.settings_logout))
                 }
             }
         }

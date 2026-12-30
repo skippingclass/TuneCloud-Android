@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.tunecloud.app.domain.model.AppFontStyle
+import com.tunecloud.app.domain.model.AppLanguage
 import com.tunecloud.app.domain.model.GridDensity
 import com.tunecloud.app.domain.model.NavBarStyle
 import com.tunecloud.app.domain.model.NowPlayingStyle
@@ -51,6 +52,7 @@ class AppPreferences @Inject constructor(
         val LIQUID_AMBIENCE = booleanPreferencesKey("design_liquid_ambience")
         val LYRICS_PREVIEW_CARD = booleanPreferencesKey("design_lyrics_preview_card")
         val ANIMATED_COVERS = booleanPreferencesKey("design_animated_covers")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
     }
 
     val serverConfig: Flow<ServerConfig?> = context.dataStore.data.map { prefs ->
@@ -79,6 +81,7 @@ class AppPreferences @Inject constructor(
             liquidAmbienceEnabled = prefs[Keys.LIQUID_AMBIENCE] ?: true,
             showLyricsPreviewCard = prefs[Keys.LYRICS_PREVIEW_CARD] ?: true,
             animatedCoversEnabled = prefs[Keys.ANIMATED_COVERS] ?: true,
+            appLanguage = prefs.enumOrDefault(Keys.APP_LANGUAGE, AppLanguage.SYSTEM),
         )
     }
 
@@ -151,6 +154,10 @@ class AppPreferences @Inject constructor(
 
     suspend fun setAnimatedCoversEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ANIMATED_COVERS] = enabled }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
     }
 
     private inline fun <reified T : Enum<T>> Preferences.enumOrDefault(

@@ -63,8 +63,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.ArtistInfo
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
@@ -132,7 +134,7 @@ class ArtistDetailViewModel @Inject constructor(
             val artist = artistResult.getOrNull()
             if (artist == null) {
                 _uiState.update {
-                    it.copy(isLoading = false, error = artistResult.exceptionOrNull()?.message ?: "Артист не найден")
+                    it.copy(isLoading = false, error = artistResult.exceptionOrNull()?.message)
                 }
                 return@launch
             }
@@ -259,7 +261,7 @@ fun ArtistDetailScreen(
     val artist = state.artist
     if (artist == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.error ?: "Артист не найден")
+            Text(state.error ?: tr(R.string.artist_not_found))
         }
         return
     }
@@ -353,7 +355,7 @@ fun ArtistDetailScreen(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Назад",
+                                contentDescription = tr(R.string.common_back),
                                 tint = Color.White,
                             )
                         }
@@ -385,11 +387,10 @@ fun ArtistDetailScreen(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val releasesText = tr(R.string.common_releases_count, artist.albums.size)
+                    val tracksText = if (totalTracks > 0) " · ${tr(R.string.common_tracks_count, totalTracks)}" else ""
                     Text(
-                        text = buildString {
-                            append("${artist.albums.size} релизов")
-                            if (totalTracks > 0) append(" · $totalTracks треков")
-                        },
+                        text = "$releasesText$tracksText",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.72f),
                     )
@@ -418,7 +419,7 @@ fun ArtistDetailScreen(
                 ) {
                     Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Слушать", style = MaterialTheme.typography.labelLarge)
+                    Text(tr(R.string.common_listen), style = MaterialTheme.typography.labelLarge)
                 }
 
                 Surface(
@@ -441,7 +442,7 @@ fun ArtistDetailScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Перемешать", style = MaterialTheme.typography.labelLarge)
+                        Text(tr(R.string.common_shuffle), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -452,7 +453,7 @@ fun ArtistDetailScreen(
             item(key = "top_songs_header") {
                 Spacer(Modifier.height(10.dp))
                 SectionHeaderRow(
-                    title = "Популярные треки",
+                    title = tr(R.string.artist_top_songs),
                     icon = Icons.Rounded.Whatshot,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp),
                 )
@@ -486,7 +487,11 @@ fun ArtistDetailScreen(
                         modifier = Modifier.padding(horizontal = 14.dp),
                     ) {
                         Text(
-                            text = if (state.showAllTopSongs) "Свернуть" else "Показать ещё (${state.topSongs.size - 5})",
+                            text = if (state.showAllTopSongs) {
+                                tr(R.string.artist_show_less)
+                            } else {
+                                tr(R.string.artist_show_more, state.topSongs.size - 5)
+                            },
                             color = artColors.accent,
                         )
                     }
@@ -499,7 +504,7 @@ fun ArtistDetailScreen(
             item(key = "disco_header") {
                 Spacer(Modifier.height(14.dp))
                 SectionHeaderRow(
-                    title = "Дискография",
+                    title = tr(R.string.artist_discography),
                     icon = Icons.Rounded.Album,
                     modifier = Modifier.padding(horizontal = 18.dp),
                 )
@@ -525,8 +530,13 @@ fun ArtistDetailScreen(
                             color = bg,
                             border = if (selected) null else BorderStroke(0.8.dp, hairline),
                         ) {
+                            val filterText = when (filter) {
+                                DiscographyFilter.ALL -> tr(R.string.artist_filter_all)
+                                DiscographyFilter.ALBUMS -> tr(R.string.artist_filter_albums)
+                                DiscographyFilter.SINGLES -> tr(R.string.artist_filter_singles)
+                            }
                             Text(
-                                text = filter.label,
+                                text = filterText,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 ),
@@ -569,7 +579,7 @@ fun ArtistDetailScreen(
             item(key = "similar_artists") {
                 Spacer(Modifier.height(18.dp))
                 SectionHeaderRow(
-                    title = "Похожие артисты",
+                    title = tr(R.string.artist_similar),
                     icon = Icons.Rounded.Groups,
                     modifier = Modifier.padding(horizontal = 18.dp),
                 )
@@ -630,7 +640,7 @@ fun ArtistDetailScreen(
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "Об артисте",
+                            text = tr(R.string.artist_about),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -761,7 +771,7 @@ fun PlaylistDetailScreen(
     val playlist = state.playlist
     if (playlist == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.error ?: "Плейлист не найден")
+            Text(state.error ?: tr(R.string.playlist_not_found))
         }
         return
     }
@@ -784,10 +794,10 @@ fun PlaylistDetailScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
                     }
                     IconButton(onClick = { showRenameDialog = true }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Переименовать")
+                        Icon(Icons.Rounded.Edit, contentDescription = tr(R.string.playlist_rename))
                     }
                 }
                 Surface(
@@ -808,7 +818,7 @@ fun PlaylistDetailScreen(
                 Spacer(Modifier.height(14.dp))
                 Text(playlist.name, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                 Text(
-                    text = "${playlist.songs.size} треков · ${formatDurationSec(playlist.durationSec)}",
+                    text = "${tr(R.string.common_tracks_count, playlist.songs.size)} · ${formatDurationSec(playlist.durationSec)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -828,7 +838,7 @@ fun PlaylistDetailScreen(
                     ) {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Играть")
+                        Text(tr(R.string.common_play))
                     }
                     Surface(
                         onClick = { viewModel.playerController.playSongs(playlist.songs, 0, shuffle = true, source = playlistSource) },
@@ -846,7 +856,7 @@ fun PlaylistDetailScreen(
                         ) {
                             Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Перемешать", style = MaterialTheme.typography.labelLarge)
+                            Text(tr(R.string.common_shuffle), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -879,7 +889,7 @@ fun PlaylistDetailScreen(
                 IconButton(onClick = { viewModel.removeTrackAt(index) }) {
                     Icon(
                         imageVector = Icons.Rounded.Delete,
-                        contentDescription = "Убрать из плейлиста",
+                        contentDescription = tr(R.string.playlist_remove_song),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -905,7 +915,7 @@ fun PlaylistDetailScreen(
         var name by remember(playlist.name) { mutableStateOf(playlist.name) }
         AlertDialog(
             onDismissRequest = { showRenameDialog = false },
-            title = { Text("Переименовать плейлист") },
+            title = { Text(tr(R.string.playlist_rename_title)) },
             text = {
                 OutlinedTextField(
                     value = name,
@@ -922,10 +932,10 @@ fun PlaylistDetailScreen(
                         showRenameDialog = false
                     },
                     enabled = name.isNotBlank(),
-                ) { Text("Сохранить") }
+                ) { Text(tr(R.string.common_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("Отмена") }
+                TextButton(onClick = { showRenameDialog = false }) { Text(tr(R.string.common_cancel)) }
             },
         )
     }

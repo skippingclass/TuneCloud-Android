@@ -46,7 +46,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.Playlist
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.SearchResults
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
@@ -204,7 +206,7 @@ fun SearchScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
-            text = "Поиск",
+            text = tr(R.string.search_title),
             style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
         )
@@ -212,12 +214,12 @@ fun SearchScreen(
         OutlinedTextField(
             value = state.query,
             onValueChange = viewModel::onQueryChange,
-            placeholder = { Text("Треки, альбомы, артисты...") },
+            placeholder = { Text(tr(R.string.search_placeholder)) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (state.query.isNotEmpty()) {
                     IconButton(onClick = { viewModel.onQueryChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                        Icon(Icons.Rounded.Close, contentDescription = tr(R.string.common_clear))
                     }
                 }
             },
@@ -248,10 +250,16 @@ fun SearchScreen(
                         SearchFilter.ALBUMS -> " · ${state.results.albums.size}"
                         SearchFilter.ARTISTS -> " · ${state.results.artists.size}"
                     }
+                    val filterLabel = when (filter) {
+                        SearchFilter.ALL -> tr(R.string.search_filter_all)
+                        SearchFilter.SONGS -> tr(R.string.library_tab_songs)
+                        SearchFilter.ALBUMS -> tr(R.string.library_tab_albums)
+                        SearchFilter.ARTISTS -> tr(R.string.library_tab_artists)
+                    }
                     FilterChip(
                         selected = state.filter == filter,
                         onClick = { viewModel.onSelectFilter(filter) },
-                        label = { Text("${filter.label}$countSuffix") },
+                        label = { Text("$filterLabel$countSuffix") },
                     )
                 }
             }
@@ -274,9 +282,9 @@ fun SearchScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Недавние запросы", style = MaterialTheme.typography.titleMedium)
+                            Text(tr(R.string.search_recent), style = MaterialTheme.typography.titleMedium)
                             TextButton(onClick = viewModel::clearHistory) {
-                                Text("Очистить")
+                                Text(tr(R.string.common_clear))
                             }
                         }
                         Spacer(Modifier.height(6.dp))
@@ -302,7 +310,7 @@ fun SearchScreen(
                 } else {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Введи запрос для поиска по серверу",
+                            text = tr(R.string.search_prompt),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -313,7 +321,7 @@ fun SearchScreen(
             state.results.isEmpty -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = state.error ?: "Ничего не найдено по запросу «${state.query}»",
+                        text = state.error ?: tr(R.string.search_empty, state.query),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -339,7 +347,7 @@ fun SearchScreen(
                         item(key = "sec_albums") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 SectionHeaderRow(
-                                    title = "Альбомы · ${state.results.albums.size}",
+                                    title = tr(R.string.search_section_albums, state.results.albums.size),
                                     icon = Icons.Rounded.Album,
                                     modifier = Modifier.padding(horizontal = 18.dp),
                                 )
@@ -363,7 +371,7 @@ fun SearchScreen(
                     if (showArtists) {
                         item(key = "sec_artists") {
                             SectionHeaderRow(
-                                title = "Артисты · ${state.results.artists.size}",
+                                title = tr(R.string.search_section_artists, state.results.artists.size),
                                 icon = Icons.Rounded.Person,
                                 modifier = Modifier.padding(horizontal = 18.dp),
                             )
@@ -380,7 +388,7 @@ fun SearchScreen(
                     if (showSongs) {
                         item(key = "sec_songs") {
                             SectionHeaderRow(
-                                title = "Треки · ${state.results.songs.size}",
+                                title = tr(R.string.search_section_songs, state.results.songs.size),
                                 icon = Icons.Rounded.MusicNote,
                                 modifier = Modifier.padding(horizontal = 18.dp),
                             )
@@ -397,7 +405,7 @@ fun SearchScreen(
                                         index,
                                         source = PlaybackSource(
                                             PlaybackSourceType.SEARCH,
-                                            state.query.trim().ifBlank { "Поиск" },
+                                            state.query.trim(),
                                         ),
                                     )
                                 },

@@ -37,7 +37,7 @@ class AuthRepositoryImpl @Inject constructor(
             username = config.username.trim(),
         )
         val baseUrl = normalized.baseUrl.toHttpUrlOrNull()
-            ?: error("Неверный формат URL сервера")
+            ?: error("Invalid server URL")
         val pingBuilder = baseUrl.newBuilder()
             .addPathSegment("rest")
             .addPathSegment("ping.view")

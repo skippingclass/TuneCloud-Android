@@ -45,7 +45,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.tunecloud.app.R
 import com.tunecloud.app.ui.theme.DynamicPlayerColors
+import com.tunecloud.app.ui.theme.tr
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -359,7 +361,7 @@ fun HeartBurstButton(
         ) {
             Icon(
                 imageVector = if (starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = "Избранное",
+                contentDescription = tr(R.string.common_favorite),
                 tint = if (starred) activeColor else inactiveColor,
                 modifier = Modifier.size(iconSize),
             )

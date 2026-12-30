@@ -1,0 +1,205 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TuneCloud</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Главная</string>
+    <string name="nav_search">Поиск</string>
+    <string name="nav_library">Библиотека</string>
+
+    <!-- Common -->
+    <string name="common_back">Назад</string>
+    <string name="common_close">Закрыть</string>
+    <string name="common_clear">Очистить</string>
+    <string name="common_cancel">Отмена</string>
+    <string name="common_save">Сохранить</string>
+    <string name="common_create">Создать</string>
+    <string name="common_play">Играть</string>
+    <string name="common_pause">Пауза</string>
+    <string name="common_listen">Слушать</string>
+    <string name="common_shuffle">Перемешать</string>
+    <string name="common_repeat">Повтор</string>
+    <string name="common_previous">Предыдущий</string>
+    <string name="common_next">Следующий</string>
+    <string name="common_favorite">Избранное</string>
+    <string name="common_more">Ещё</string>
+    <string name="common_collapse">Свернуть</string>
+    <string name="common_untitled">Без названия</string>
+    <string name="common_playlist">Плейлист</string>
+    <string name="common_tracks_count">%1$d треков</string>
+    <string name="common_albums_short">%1$d альб.</string>
+    <string name="common_releases_count">%1$d релизов</string>
+
+    <!-- Login -->
+    <string name="login_subtitle">Подключи свой OpenSubsonic сервер</string>
+    <string name="login_server_url">Адрес сервера</string>
+    <string name="login_username">Имя пользователя</string>
+    <string name="login_password">Пароль</string>
+    <string name="login_show_password">Показать пароль</string>
+    <string name="login_submit">Войти и проверить сервер</string>
+    <string name="login_fill_all_fields">Заполни адрес сервера, логин и пароль</string>
+    <string name="login_connect_failed">Не удалось подключиться к серверу</string>
+
+    <!-- Home -->
+    <string name="home_mix">Микс</string>
+    <string name="home_settings">Настройки</string>
+    <string name="home_on_repeat">На повторе</string>
+    <string name="home_favorites">Избранное</string>
+    <string name="home_liked_tracks">Любимые треки</string>
+    <string name="home_random_mix">Случайный микс</string>
+    <string name="home_album_of_moment">Альбом момента</string>
+    <string name="home_reroll_album">Другой альбом</string>
+    <string name="home_open_album">Открыть альбом</string>
+    <string name="home_recently_played">Вы слушали</string>
+    <string name="home_recently_added">Недавно добавленные</string>
+    <string name="home_most_played">Часто слушаемые</string>
+    <string name="home_rediscover">Открыть заново</string>
+    <string name="home_starred_albums">Избранные альбомы</string>
+
+    <!-- Library -->
+    <string name="library_title">Библиотека</string>
+    <string name="library_tab_albums">Альбомы</string>
+    <string name="library_tab_artists">Артисты</string>
+    <string name="library_tab_songs">Треки</string>
+    <string name="library_tab_playlists">Плейлисты</string>
+    <string name="library_sort">Сортировка</string>
+    <string name="library_grid_density">Плотность сетки</string>
+    <string name="library_filter_albums">Фильтр по альбомам…</string>
+    <string name="library_filter_artists">Фильтр по артистам…</string>
+    <string name="library_filter_songs">Фильтр по трекам…</string>
+    <string name="library_songs_random">Случайные</string>
+    <string name="library_songs_starred">Избранные</string>
+    <string name="library_no_playlists">Плейлистов пока нет</string>
+    <string name="library_create_playlist">Создать плейлист</string>
+    <string name="library_delete_playlist">Удалить плейлист</string>
+    <string name="library_new_playlist">Новый плейлист</string>
+    <string name="library_playlist_name">Название</string>
+
+    <!-- Search -->
+    <string name="search_title">Поиск</string>
+    <string name="search_placeholder">Треки, альбомы, артисты…</string>
+    <string name="search_filter_all">Все</string>
+    <string name="search_recent">Недавние запросы</string>
+    <string name="search_prompt">Введи запрос для поиска по серверу</string>
+    <string name="search_empty">Ничего не найдено по запросу «%1$s»</string>
+    <string name="search_section_albums">Альбомы · %1$d</string>
+    <string name="search_section_artists">Артисты · %1$d</string>
+    <string name="search_section_songs">Треки · %1$d</string>
+
+    <!-- Album / Artist / Playlist Details -->
+    <string name="album_load_error">Не удалось загрузить альбом</string>
+    <string name="album_disc">Диск %1$d</string>
+    <string name="artist_not_found">Артист не найден</string>
+    <string name="artist_filter_all">Все</string>
+    <string name="artist_filter_albums">Альбомы</string>
+    <string name="artist_filter_singles">Синглы и EP</string>
+    <string name="artist_top_songs">Популярные треки</string>
+    <string name="artist_show_less">Свернуть</string>
+    <string name="artist_show_more">Показать ещё (%1$d)</string>
+    <string name="artist_discography">Дискография</string>
+    <string name="artist_similar">Похожие артисты</string>
+    <string name="artist_about">Об артисте</string>
+    <string name="playlist_not_found">Плейлист не найден</string>
+    <string name="playlist_rename">Переименовать</string>
+    <string name="playlist_rename_title">Переименовать плейлист</string>
+    <string name="playlist_remove_song">Убрать из плейлиста</string>
+
+    <!-- Now Playing, Mini Player, Lyrics, Queue, Sleep Timer -->
+    <string name="source_album">Из альбома</string>
+    <string name="source_artist">Из артиста</string>
+    <string name="source_playlist">Из плейлиста</string>
+    <string name="source_favorites">Из избранного</string>
+    <string name="source_library">Из библиотеки</string>
+    <string name="source_search">Из поиска</string>
+    <string name="source_mix">Из микса</string>
+    <string name="now_playing_add_to_playlist">В плейлист</string>
+    <string name="now_playing_lyrics">Текст песни</string>
+    <string name="now_playing_sleep_timer">Таймер сна</string>
+    <string name="now_playing_queue">Очередь</string>
+    <string name="queue_header">Очередь · %1$d</string>
+    <string name="queue_drag_hint">Потяни за ≡ чтобы изменить порядок</string>
+    <string name="queue_save_as_playlist">В плейлист</string>
+    <string name="queue_save_dialog_title">Сохранить очередь как плейлист</string>
+    <string name="queue_save_dialog_label">Название плейлиста</string>
+    <string name="queue_default_name">Очередь TuneCloud</string>
+    <string name="queue_drag">Перетащить</string>
+    <string name="queue_remove">Убрать из очереди</string>
+    <string name="sleep_timer_title">Таймер сна</string>
+    <string name="sleep_timer_remaining">Остановится через %1$s</string>
+    <string name="sleep_timer_minutes">%1$d минут</string>
+    <string name="sleep_timer_disable">Отключить таймер</string>
+    <string name="lyrics_title">Текст песни</string>
+    <string name="lyrics_expand">Развернуть текст</string>
+    <string name="lyrics_close">Закрыть текст</string>
+    <string name="lyrics_loading">Загружаю текст…</string>
+    <string name="lyrics_not_found">Текст песни не найден на сервере</string>
+    <string name="artists_picker_title">Артисты</string>
+
+    <!-- Track actions & playlist dialog -->
+    <string name="action_play_next">Играть следующим</string>
+    <string name="action_add_to_queue">Добавить в конец очереди</string>
+    <string name="action_add_favorite">В избранное</string>
+    <string name="action_remove_favorite">Убрать из избранного</string>
+    <string name="action_add_to_playlist">Добавить в плейлист</string>
+    <string name="action_go_to_album">Перейти к альбому</string>
+    <string name="action_go_to_artist">Перейти к артисту</string>
+    <string name="playlist_create_and_add">Создать «%1$s» и добавить</string>
+    <string name="feedback_added_to_playlist">Добавлено в плейлист</string>
+    <string name="feedback_playlist_created">Плейлист «%1$s» создан</string>
+
+    <!-- Settings & Enum Labels -->
+    <string name="settings_title">Настройки</string>
+    <string name="settings_section_player">Плеер и интерфейс</string>
+    <string name="settings_language">Язык</string>
+    <string name="lang_system">Системный</string>
+    <string name="lang_english">English</string>
+    <string name="lang_russian">Русский</string>
+    <string name="settings_seekbar_style">Стиль сикбара</string>
+    <string name="settings_font">Шрифт</string>
+    <string name="settings_ambient_title">Живой Ambient-фон (орбы от обложки)</string>
+    <string name="settings_ambient_subtitle">Медленное свечение в плеере и караоке-текстах</string>
+    <string name="settings_lyrics_card_title">Карточка превью текста под плеером</string>
+    <string name="settings_lyrics_card_subtitle">Живая карточка синхро-текста при скролле вниз</string>
+    <string name="settings_animated_covers_title">Анимированные обложки Apple Music</string>
+    <string name="settings_animated_covers_subtitle">Живые видео-обложки альбомов из TuneCloud</string>
+    <string name="settings_section_theme">Тема и цвета</string>
+    <string name="settings_dynamic_colors_title">Цвета Material You от обоев</string>
+    <string name="settings_dynamic_colors_subtitle">Без этой опции интерфейс мягко окрашивается в тон обложки</string>
+    <string name="settings_section_quality">Качество стрима и транскодинг</string>
+    <string name="settings_section_cache">Кэш и хранилище</string>
+    <string name="settings_audio_cache_limit">Лимит аудио-кэша (LRU): %1$d MB</string>
+    <string name="settings_clear_audio">Аудио (%1$s)</string>
+    <string name="settings_clear_images">Обложки (%1$s)</string>
+    <string name="settings_section_server">Сервер TuneCloud</string>
+    <string name="settings_server_user">Пользователь: %1$s</string>
+    <string name="settings_scanning">Сканирование (%1$d)…</string>
+    <string name="settings_rescan">Рескан библиотеки (startScan)</string>
+    <string name="settings_logout">Выйти с сервера</string>
+    <string name="settings_status_audio_cleared">Аудио-кэш очищен</string>
+    <string name="settings_status_images_cleared">Кэш обложек очищен</string>
+    <string name="settings_status_scan_started">Рескан библиотеки запущен</string>
+    <string name="settings_status_scan_error">Ошибка рескана: %1$s</string>
+    <string name="settings_status_scan_done">Рескан завершён · проиндексировано треков: %1$d</string>
+
+    <!-- Enum labels -->
+    <string name="theme_midnight">Obsidian (TuneCloud)</string>
+    <string name="theme_amoled">AMOLED Black</string>
+    <string name="theme_light">Светлая</string>
+    <string name="theme_system">Системная</string>
+    <string name="quality_original">Оригинал (Bit-perfect)</string>
+    <string name="seekbar_wavy">Волна (Material 3 Expressive)</string>
+    <string name="seekbar_waveform">Вейвформ (Namida)</string>
+    <string name="seekbar_slim">Минимализм (Spotify / TuneCloud)</string>
+    <string name="font_google_sans">Google Sans (Кириллица)</string>
+    <string name="sort_recent">Недавние</string>
+    <string name="sort_newest">Новые</string>
+    <string name="sort_frequent">Частые</string>
+    <string name="sort_random">Случайные</string>
+    <string name="sort_by_name">По названию</string>
+    <string name="sort_by_artist">По артисту</string>
+    <string name="sort_starred">Избранные</string>
+
+    <!-- Player errors -->
+    <string name="error_playback">Ошибка воспроизведения: %1$s</string>
+    <string name="error_audio_service">Не удалось подключиться к аудиосервису</string>
+</resources>

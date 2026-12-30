@@ -18,6 +18,12 @@ data class ServerConfig(
     }
 }
 
+enum class AppLanguage {
+    SYSTEM,
+    ENGLISH,
+    RUSSIAN,
+}
+
 enum class ThemeMode(val label: String) {
     MIDNIGHT("Obsidian (TuneCloud)"),
     AMOLED("AMOLED Black"),
@@ -99,4 +105,5 @@ data class UserSettings(
     val liquidAmbienceEnabled: Boolean = true,
     val showLyricsPreviewCard: Boolean = true,
     val animatedCoversEnabled: Boolean = true,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
 )

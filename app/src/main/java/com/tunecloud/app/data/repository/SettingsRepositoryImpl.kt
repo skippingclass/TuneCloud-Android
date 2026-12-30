@@ -2,6 +2,7 @@ package com.tunecloud.app.data.repository
 
 import com.tunecloud.app.data.local.AppPreferences
 import com.tunecloud.app.domain.model.AppFontStyle
+import com.tunecloud.app.domain.model.AppLanguage
 import com.tunecloud.app.domain.model.GridDensity
 import com.tunecloud.app.domain.model.NavBarStyle
 import com.tunecloud.app.domain.model.NowPlayingStyle
@@ -61,4 +62,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setAnimatedCoversEnabled(enabled: Boolean) =
         preferences.setAnimatedCoversEnabled(enabled)
+
+    override suspend fun setAppLanguage(language: AppLanguage) =
+        preferences.setAppLanguage(language)
 }

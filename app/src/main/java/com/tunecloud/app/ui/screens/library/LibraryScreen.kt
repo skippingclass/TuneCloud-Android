@@ -72,8 +72,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.AlbumListType
+import com.tunecloud.app.ui.theme.localizedLabel
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.GridDensity
 import com.tunecloud.app.domain.model.Playlist
@@ -310,7 +313,7 @@ fun LibraryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "Библиотека",
+                    text = tr(R.string.library_title),
                     style = MaterialTheme.typography.headlineLarge,
                 )
 
@@ -333,12 +336,12 @@ fun LibraryScreen(
                                 ) {
                                     Icon(
                                         Icons.AutoMirrored.Rounded.Sort,
-                                        contentDescription = "Сортировка",
+                                        contentDescription = tr(R.string.library_sort),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = state.albumSort.label,
+                                        text = state.albumSort.localizedLabel(),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -360,7 +363,7 @@ fun LibraryScreen(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                text = sort.label,
+                                                text = sort.localizedLabel(),
                                                 fontWeight = if (sort == state.albumSort) FontWeight.Bold else FontWeight.Normal,
                                                 color = if (sort == state.albumSort) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                             )
@@ -388,7 +391,7 @@ fun LibraryScreen(
                                     } else {
                                         Icons.Rounded.GridView
                                     },
-                                    contentDescription = "Плотность сетки",
+                                    contentDescription = tr(R.string.library_grid_density),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -401,7 +404,7 @@ fun LibraryScreen(
                                     filteredSongs,
                                     startIndex = 0,
                                     shuffle = true,
-                                    source = PlaybackSource(PlaybackSourceType.LIBRARY, "Треки"),
+                                    source = PlaybackSource(PlaybackSourceType.LIBRARY, ""),
                                 )
                             },
                             shape = RoundedCornerShape(50),
@@ -419,7 +422,7 @@ fun LibraryScreen(
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
-                                Text("Перемешать", style = MaterialTheme.typography.labelMedium)
+                                Text(tr(R.string.common_shuffle), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                     }
@@ -457,8 +460,14 @@ fun LibraryScreen(
                         color = bg,
                         border = if (selected) null else BorderStroke(0.8.dp, hairline),
                     ) {
+                        val tabLabel = when (tab) {
+                            LibraryTab.ALBUMS -> tr(R.string.library_tab_albums)
+                            LibraryTab.ARTISTS -> tr(R.string.library_tab_artists)
+                            LibraryTab.SONGS -> tr(R.string.library_tab_songs)
+                            LibraryTab.PLAYLISTS -> tr(R.string.library_tab_playlists)
+                        }
                         Text(
-                            text = tab.label,
+                            text = tabLabel,
                             style = MaterialTheme.typography.labelLarge,
                             color = fg,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
@@ -496,9 +505,9 @@ fun LibraryScreen(
                             if (state.filterText.isEmpty()) {
                                 Text(
                                     text = when (state.selectedTab) {
-                                        LibraryTab.ALBUMS -> "Фильтр по альбомам..."
-                                        LibraryTab.ARTISTS -> "Фильтр по артистам..."
-                                        LibraryTab.SONGS -> "Фильтр по трекам..."
+                                        LibraryTab.ALBUMS -> tr(R.string.library_filter_albums)
+                                        LibraryTab.ARTISTS -> tr(R.string.library_filter_artists)
+                                        LibraryTab.SONGS -> tr(R.string.library_filter_songs)
                                         LibraryTab.PLAYLISTS -> ""
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
@@ -519,7 +528,7 @@ fun LibraryScreen(
                         if (state.filterText.isNotEmpty()) {
                             Icon(
                                 Icons.Rounded.Close,
-                                contentDescription = "Очистить",
+                                contentDescription = tr(R.string.common_clear),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(18.dp)
@@ -608,12 +617,12 @@ fun LibraryScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     SmallModePill(
-                                        label = "Случайные",
+                                        label = tr(R.string.library_songs_random),
                                         selected = !state.showStarredSongsOnly,
                                         onClick = { viewModel.toggleStarredSongsFilter(false) },
                                     )
                                     SmallModePill(
-                                        label = "Избранные",
+                                        label = tr(R.string.library_songs_starred),
                                         selected = state.showStarredSongsOnly,
                                         onClick = { viewModel.toggleStarredSongsFilter(true) },
                                     )
@@ -638,7 +647,7 @@ fun LibraryScreen(
                                                 viewModel.playerController.playSongs(
                                                     filteredSongs,
                                                     index,
-                                                    source = PlaybackSource(PlaybackSourceType.LIBRARY, "Треки"),
+                                                    source = PlaybackSource(PlaybackSourceType.LIBRARY, ""),
                                                 )
                                             },
                                             onMoreClick = { activeSongMenu = song },
@@ -690,7 +699,7 @@ fun LibraryScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
-                                                    text = "${playlist.songCount} треков · ${formatDurationSec(playlist.durationSec)}",
+                                                    text = "${tr(R.string.common_tracks_count, playlist.songCount)} · ${formatDurationSec(playlist.durationSec)}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -698,7 +707,7 @@ fun LibraryScreen(
                                             IconButton(onClick = { viewModel.deletePlaylist(playlist.id) }) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Delete,
-                                                    contentDescription = "Удалить плейлист",
+                                                    contentDescription = tr(R.string.library_delete_playlist),
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp),
                                                 )
@@ -729,7 +738,7 @@ fun LibraryScreen(
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                             Text(
-                                                "Плейлистов пока нет",
+                                                tr(R.string.library_no_playlists),
                                                 style = MaterialTheme.typography.titleMedium,
                                             )
                                         }
@@ -755,7 +764,7 @@ fun LibraryScreen(
                         bottom = bottomContentPadding.calculateBottomPadding() + 18.dp,
                     ),
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Создать плейлист")
+                Icon(Icons.Rounded.Add, contentDescription = tr(R.string.library_create_playlist))
             }
         }
     }
@@ -787,12 +796,12 @@ fun LibraryScreen(
         var name by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreatePlaylistDialog = false },
-            title = { Text("Новый плейлист") },
+            title = { Text(tr(R.string.library_new_playlist)) },
             text = {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Название") },
+                    label = { Text(tr(R.string.library_playlist_name)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -806,12 +815,12 @@ fun LibraryScreen(
                     },
                     enabled = name.isNotBlank(),
                 ) {
-                    Text("Создать")
+                    Text(tr(R.string.common_create))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text("Отмена")
+                    Text(tr(R.string.common_cancel))
                 }
             },
         )

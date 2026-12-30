@@ -60,8 +60,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.AlbumListType
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.player.PlaybackSource
@@ -216,7 +218,7 @@ class HomeViewModel @Inject constructor(
                         starred.songs,
                         startIndex = 0,
                         shuffle = false,
-                        source = PlaybackSource(PlaybackSourceType.FAVORITES, "Любимые треки"),
+                        source = PlaybackSource(PlaybackSourceType.FAVORITES, ""),
                     )
                 } else {
                     playRandomMix()
@@ -232,7 +234,7 @@ class HomeViewModel @Inject constructor(
                     playerController.playSongs(
                         songs,
                         startIndex = 0,
-                        source = PlaybackSource(PlaybackSourceType.MIX, "Случайный микс"),
+                        source = PlaybackSource(PlaybackSourceType.MIX, ""),
                     )
                 }
             }
@@ -314,7 +316,7 @@ fun HomeScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "Микс",
+                                        text = tr(R.string.home_mix),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -330,7 +332,7 @@ fun HomeScreen(
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.Settings,
-                                        contentDescription = "Настройки",
+                                        contentDescription = tr(R.string.home_settings),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
                                     )
@@ -391,9 +393,9 @@ fun HomeScreen(
                 if (state.recentAlbums.isNotEmpty()) {
                     item(key = "recent") {
                         AlbumCarouselSection(
-                            title = "Вы слушали",
+                            title = tr(R.string.home_recently_played),
                             icon = Icons.Rounded.History,
-                            actionLabel = "Библиотека",
+                            actionLabel = tr(R.string.nav_library),
                             onActionClick = onOpenLibrary,
                             albums = state.recentAlbums,
                             coverUrlProvider = { viewModel.coverUrl(it, 480) },
@@ -405,7 +407,7 @@ fun HomeScreen(
                 if (state.newestAlbums.isNotEmpty()) {
                     item(key = "newest") {
                         AlbumCarouselSection(
-                            title = "Недавно добавленные",
+                            title = tr(R.string.home_recently_added),
                             icon = Icons.Rounded.NewReleases,
                             albums = state.newestAlbums,
                             coverUrlProvider = { viewModel.coverUrl(it, 480) },
@@ -417,7 +419,7 @@ fun HomeScreen(
                 if (state.frequentAlbums.isNotEmpty()) {
                     item(key = "frequent") {
                         AlbumCarouselSection(
-                            title = "Часто слушаемые",
+                            title = tr(R.string.home_most_played),
                             icon = Icons.AutoMirrored.Rounded.TrendingUp,
                             albums = state.frequentAlbums,
                             coverUrlProvider = { viewModel.coverUrl(it, 480) },
@@ -429,7 +431,7 @@ fun HomeScreen(
                 if (state.randomAlbums.isNotEmpty()) {
                     item(key = "random") {
                         AlbumCarouselSection(
-                            title = "Открыть заново",
+                            title = tr(R.string.home_rediscover),
                             icon = Icons.Rounded.AutoAwesome,
                             albums = state.randomAlbums,
                             coverUrlProvider = { viewModel.coverUrl(it, 480) },
@@ -441,7 +443,7 @@ fun HomeScreen(
                 if (state.starredAlbums.isNotEmpty()) {
                     item(key = "starred") {
                         AlbumCarouselSection(
-                            title = "Избранные альбомы",
+                            title = tr(R.string.home_starred_albums),
                             icon = Icons.Rounded.Favorite,
                             albums = state.starredAlbums,
                             coverUrlProvider = { viewModel.coverUrl(it, 480) },
@@ -468,7 +470,7 @@ private fun OnRepeatCompactGrid(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text(
-            text = "На повторе",
+            text = tr(R.string.home_on_repeat),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -520,7 +522,7 @@ private fun OnRepeatCompactGrid(
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = "Избранное",
+                                        text = tr(R.string.home_favorites),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -641,7 +643,7 @@ private fun AlbumOfTheMomentCard(
                                         .background(artColors.accent),
                                 )
                                 Text(
-                                    text = "Альбом момента",
+                                    text = tr(R.string.home_album_of_moment),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = artColors.onSurfaceVariant,
                                 )
@@ -651,7 +653,7 @@ private fun AlbumOfTheMomentCard(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Casino,
-                                        contentDescription = "Другой альбом",
+                                        contentDescription = tr(R.string.home_reroll_album),
                                         tint = artColors.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp),
                                     )
@@ -716,7 +718,7 @@ private fun AlbumOfTheMomentCard(
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(5.dp))
-                            Text("Слушать", style = MaterialTheme.typography.labelLarge)
+                            Text(tr(R.string.common_listen), style = MaterialTheme.typography.labelLarge)
                         }
 
                         Surface(
@@ -738,7 +740,7 @@ private fun AlbumOfTheMomentCard(
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
-                                    text = "Микс",
+                                    text = tr(R.string.home_mix),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = Color.White,
                                 )
@@ -749,7 +751,7 @@ private fun AlbumOfTheMomentCard(
 
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Открыть альбом",
+                            contentDescription = tr(R.string.home_open_album),
                             tint = artColors.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )

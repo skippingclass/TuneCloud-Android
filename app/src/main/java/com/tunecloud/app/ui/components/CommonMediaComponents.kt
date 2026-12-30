@@ -50,7 +50,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.Album
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.AudioQuality
 import com.tunecloud.app.domain.model.Playlist
@@ -337,7 +339,7 @@ private fun ArtistRowInner(artist: Artist, coverUrl: String?) {
             )
             if (artist.albumCount > 0) {
                 Text(
-                    text = "${artist.albumCount} альб.",
+                    text = tr(R.string.common_albums_short, artist.albumCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -550,7 +552,7 @@ private fun SongRowContent(
         if (onToggleStar != null && song.starred) {
             Icon(
                 imageVector = Icons.Rounded.Favorite,
-                contentDescription = "В избранном",
+                contentDescription = tr(R.string.common_favorite),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
                     .padding(end = 8.dp)
@@ -569,7 +571,7 @@ private fun SongRowContent(
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Ещё",
+                contentDescription = tr(R.string.common_more),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                 modifier = Modifier.size(18.dp),
             )
@@ -634,35 +636,35 @@ fun SongActionsBottomSheet(
 
             SheetActionRow(
                 icon = Icons.Rounded.SkipNext,
-                label = "Играть следующим",
+                label = tr(R.string.action_play_next),
                 onClick = { onPlayNext(); onDismiss() },
             )
             SheetActionRow(
                 icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                label = "Добавить в конец очереди",
+                label = tr(R.string.action_add_to_queue),
                 onClick = { onAddToQueue(); onDismiss() },
             )
             SheetActionRow(
                 icon = if (song.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                label = if (song.starred) "Убрать из избранного" else "В избранное",
+                label = tr(if (song.starred) R.string.action_remove_favorite else R.string.action_add_favorite),
                 onClick = { onToggleStar(); onDismiss() },
             )
             SheetActionRow(
                 icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                label = "Добавить в плейлист",
+                label = tr(R.string.action_add_to_playlist),
                 onClick = { onDismiss(); onAddToPlaylist() },
             )
             if (onOpenAlbum != null && !song.albumId.isNullOrBlank()) {
                 SheetActionRow(
                     icon = Icons.Rounded.Album,
-                    label = "Перейти к альбому",
+                    label = tr(R.string.action_go_to_album),
                     onClick = { onDismiss(); onOpenAlbum() },
                 )
             }
             if (onOpenArtist != null && !song.artistId.isNullOrBlank()) {
                 SheetActionRow(
                     icon = Icons.Rounded.Person,
-                    label = "Перейти к артисту",
+                    label = tr(R.string.action_go_to_artist),
                     onClick = { onDismiss(); onOpenArtist() },
                 )
             }
@@ -699,13 +701,13 @@ fun AddToPlaylistDialog(
     var newName by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Добавить в плейлист") },
+        title = { Text(tr(R.string.action_add_to_playlist)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    label = { Text("Новый плейлист") },
+                    label = { Text(tr(R.string.library_new_playlist)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -717,7 +719,7 @@ fun AddToPlaylistDialog(
                             onDismiss()
                         },
                     ) {
-                        Text("Создать «${newName.trim()}» и добавить")
+                        Text(tr(R.string.playlist_create_and_add, newName.trim()))
                     }
                 }
                 if (playlists.isNotEmpty()) {
@@ -753,7 +755,7 @@ fun AddToPlaylistDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Закрыть") }
+            TextButton(onClick = onDismiss) { Text(tr(R.string.common_close)) }
         },
     )
 }

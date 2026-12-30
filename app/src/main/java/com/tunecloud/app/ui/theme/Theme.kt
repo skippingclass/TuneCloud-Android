@@ -75,10 +75,14 @@ fun TuneCloudTheme(
     }
 
     val typography = remember(settings.fontStyle) { typographyFor(settings.fontStyle) }
+    val localizedResources = remember(context, settings.appLanguage) {
+        localizedResourcesFor(context, settings.appLanguage)
+    }
 
     CompositionLocalProvider(
         LocalHairlineBorder provides hairline,
         LocalDesignSettings provides settings,
+        LocalAppResources provides localizedResources,
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

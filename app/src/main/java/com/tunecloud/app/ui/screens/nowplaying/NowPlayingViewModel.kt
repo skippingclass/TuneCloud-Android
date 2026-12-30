@@ -116,7 +116,7 @@ class NowPlayingViewModel @Inject constructor(
         val song = playerController.state.value.currentSong ?: return
         viewModelScope.launch {
             libraryRepository.addSongsToPlaylist(playlistId, listOf(song.id)).onSuccess {
-                _feedbackMessage.value = "Добавлено в плейлист"
+                _feedbackMessage.value = "Added to playlist"
                 refreshPlaylists()
             }
         }
@@ -126,7 +126,7 @@ class NowPlayingViewModel @Inject constructor(
         if (name.isBlank() || songs.isEmpty()) return
         viewModelScope.launch {
             libraryRepository.createPlaylist(name, songs.map { it.id }).onSuccess {
-                _feedbackMessage.value = "Плейлист «${name.trim()}» создан"
+                _feedbackMessage.value = "Playlist \"${name.trim()}\" created"
                 refreshPlaylists()
             }
         }

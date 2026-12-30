@@ -76,7 +76,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.tunecloud.app.domain.model.ServerConfig
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.UserSettings
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.SettingsRepository
 import com.tunecloud.app.player.PlaybackUiState
@@ -227,11 +229,14 @@ private fun AuthenticatedAppShell(
         nowPlayingExpanded = false
     }
 
-    val topDestinations = remember {
+    val homeLabel = tr(R.string.nav_home)
+    val searchLabel = tr(R.string.nav_search)
+    val libraryLabel = tr(R.string.nav_library)
+    val topDestinations = remember(homeLabel, searchLabel, libraryLabel) {
         listOf(
-            TopDestination(HomeRoute, "Главная", Icons.Rounded.Home),
-            TopDestination(SearchRoute, "Поиск", Icons.Rounded.Search),
-            TopDestination(LibraryRoute, "Библиотека", Icons.Rounded.LibraryMusic),
+            TopDestination(HomeRoute, homeLabel, Icons.Rounded.Home),
+            TopDestination(SearchRoute, searchLabel, Icons.Rounded.Search),
+            TopDestination(LibraryRoute, libraryLabel, Icons.Rounded.LibraryMusic),
         )
     }
 

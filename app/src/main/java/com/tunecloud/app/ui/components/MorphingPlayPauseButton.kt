@@ -41,6 +41,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.tunecloud.app.R
+import com.tunecloud.app.ui.theme.tr
 
 /**
  * Material 3 Expressive + Namida morphing Play/Pause button:
@@ -162,7 +164,7 @@ fun MorphingPlayPauseButton(
                     ) { playing ->
                         Icon(
                             imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (playing) "Пауза" else "Играть",
+                            contentDescription = tr(if (playing) R.string.common_pause else R.string.common_play),
                             modifier = Modifier.size(size * 0.46f),
                         )
                     }

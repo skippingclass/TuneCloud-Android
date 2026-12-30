@@ -94,7 +94,9 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import com.tunecloud.app.R
 import com.tunecloud.app.data.api.SubsonicUrlBuilder
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.LyricLine
 import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.LyricsAttribution
@@ -538,7 +540,7 @@ internal fun SpotifyLyricsPreviewCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = "Текст песни",
+                            text = tr(R.string.lyrics_title),
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
                         )
@@ -565,7 +567,7 @@ internal fun SpotifyLyricsPreviewCard(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.OpenInFull,
-                                contentDescription = "Развернуть текст",
+                                contentDescription = tr(R.string.lyrics_expand),
                                 tint = Color.White,
                                 modifier = Modifier.size(15.dp),
                             )
@@ -576,7 +578,7 @@ internal fun SpotifyLyricsPreviewCard(
                 when {
                     lyricsState.isLoading -> {
                         Text(
-                            text = "Загружаю текст...",
+                            text = tr(R.string.lyrics_loading),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White.copy(alpha = 0.72f),
                         )
@@ -726,7 +728,7 @@ internal fun SpicyKaraokeLyricsScreen(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Закрыть текст",
+                        contentDescription = tr(R.string.lyrics_close),
                         modifier = Modifier.size(19.dp),
                     )
                 }
@@ -915,7 +917,7 @@ internal fun SpicyKaraokeLyricsScreen(
                 else -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "Текст песни не найден на сервере",
+                            text = tr(R.string.lyrics_not_found),
                             style = MaterialTheme.typography.titleMedium,
                             color = Color.White.copy(alpha = 0.72f),
                             textAlign = TextAlign.Center,
@@ -935,7 +937,7 @@ internal fun SpicyKaraokeLyricsScreen(
             IconButton(onClick = onOpenQueue, modifier = Modifier.size(38.dp)) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Очередь",
+                    contentDescription = tr(R.string.now_playing_queue),
                     tint = Color.White.copy(alpha = 0.82f),
                 )
             }
@@ -974,7 +976,7 @@ internal fun SpicyKaraokeLyricsScreen(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (playback.isPlaying) "Пауза" else "Играть",
+                        contentDescription = tr(if (playback.isPlaying) R.string.common_pause else R.string.common_play),
                         modifier = Modifier.size(25.dp),
                     )
                 }

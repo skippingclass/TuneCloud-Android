@@ -58,7 +58,7 @@ class LibraryRepositoryImpl @Inject constructor(
         api.getArtist(id)
             .requireOk()
             .artist?.toDomain()
-            ?: error("Артист не найден")
+            ?: error("Artist not found")
     }
 
     override suspend fun getArtistInfo(id: String): Result<ArtistInfo> = runCatching {
@@ -83,14 +83,14 @@ class LibraryRepositoryImpl @Inject constructor(
         api.getAlbum(id)
             .requireOk()
             .album?.toDomain()
-            ?: error("Альбом не найден")
+            ?: error("Album not found")
     }
 
     override suspend fun getSong(id: String): Result<Song> = runCatching {
         api.getSong(id)
             .requireOk()
             .song?.toDomain()
-            ?: error("Трек не найден")
+            ?: error("Track not found")
     }
 
     override suspend fun getRandomSongs(size: Int): Result<List<Song>> = runCatching {
@@ -139,7 +139,7 @@ class LibraryRepositoryImpl @Inject constructor(
         api.getPlaylist(id)
             .requireOk()
             .playlist?.toDomain()
-            ?: error("Плейлист не найден")
+            ?: error("Playlist not found")
     }
 
     override suspend fun createPlaylist(name: String, songIds: List<String>): Result<Playlist> =

@@ -97,7 +97,10 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.ArtistRef
+import com.tunecloud.app.ui.theme.localizedHeaderLabel
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.SeekBarStyle
@@ -433,15 +436,16 @@ fun NowPlayingScreen(
     }
 
     if (showSaveQueueDialog) {
-        var playlistName by remember { mutableStateOf("Очередь TuneCloud") }
+        val defaultQueueName = tr(R.string.queue_default_name)
+        var playlistName by remember { mutableStateOf(defaultQueueName) }
         AlertDialog(
             onDismissRequest = { showSaveQueueDialog = false },
-            title = { Text("Сохранить очередь как плейлист") },
+            title = { Text(tr(R.string.queue_save_dialog_title)) },
             text = {
                 OutlinedTextField(
                     value = playlistName,
                     onValueChange = { playlistName = it },
-                    label = { Text("Название плейлиста") },
+                    label = { Text(tr(R.string.queue_save_dialog_label)) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
@@ -454,10 +458,10 @@ fun NowPlayingScreen(
                         showSaveQueueDialog = false
                     },
                     enabled = playlistName.isNotBlank(),
-                ) { Text("Сохранить") }
+                ) { Text(tr(R.string.common_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { showSaveQueueDialog = false }) { Text("Отмена") }
+                TextButton(onClick = { showSaveQueueDialog = false }) { Text(tr(R.string.common_cancel)) }
             },
         )
     }
@@ -526,17 +530,23 @@ private fun EditorialArtworkPlayer(
                     IconButton(onClick = onCollapse) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Свернуть",
+                            contentDescription = tr(R.string.common_collapse),
                             tint = dynamicColors.onSurface,
                             modifier = Modifier.size(30.dp),
                         )
                     }
 
-                    // Spotify-style playback context header ("Из альбома / Из артиста / Из плейлиста...")
+                    // Spotify-style playback context header
                     val source = playback.playbackSource
-                    val headerSubtitle = source?.type?.headerLabel
-                        ?: if (song.album.isNotBlank()) PlaybackSourceType.ALBUM.headerLabel else ""
-                    val headerTitle = source?.title?.takeIf { it.isNotBlank() } ?: song.album
+                    val headerSubtitle = source?.type?.localizedHeaderLabel()
+                        ?: if (song.album.isNotBlank()) PlaybackSourceType.ALBUM.localizedHeaderLabel() else ""
+                    val headerTitle = source?.title?.takeIf { it.isNotBlank() } ?: when (source?.type) {
+                        PlaybackSourceType.FAVORITES -> tr(R.string.home_liked_tracks)
+                        PlaybackSourceType.MIX -> tr(R.string.home_random_mix)
+                        PlaybackSourceType.LIBRARY -> tr(R.string.library_tab_songs)
+                        PlaybackSourceType.SEARCH -> tr(R.string.search_title)
+                        else -> song.album
+                    }
                     val canOpenHeader = when (source?.type) {
                         PlaybackSourceType.ALBUM -> !source.targetId.isNullOrBlank() || !song.albumId.isNullOrBlank()
                         PlaybackSourceType.ARTIST -> !source.targetId.isNullOrBlank()
@@ -593,7 +603,7 @@ private fun EditorialArtworkPlayer(
                     IconButton(onClick = onAddToPlaylist) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "В плейлист",
+                            contentDescription = tr(R.string.now_playing_add_to_playlist),
                             tint = dynamicColors.onSurface,
                         )
                     }
@@ -790,7 +800,7 @@ private fun EditorialArtworkPlayer(
                         IconButton(onClick = onToggleShuffle) {
                             Icon(
                                 imageVector = Icons.Rounded.Shuffle,
-                                contentDescription = "Перемешать",
+                                contentDescription = tr(R.string.common_shuffle),
                                 tint = if (playback.shuffleEnabled) dynamicColors.accent else dynamicColors.onSurfaceVariant,
                             )
                         }
@@ -801,7 +811,7 @@ private fun EditorialArtworkPlayer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipPrevious,
-                                contentDescription = "Предыдущий",
+                                contentDescription = tr(R.string.common_previous),
                                 tint = dynamicColors.onSurface,
                                 modifier = Modifier.size(36.dp),
                             )
@@ -823,7 +833,7 @@ private fun EditorialArtworkPlayer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
-                                contentDescription = "Следующий",
+                                contentDescription = tr(R.string.common_next),
                                 tint = dynamicColors.onSurface,
                                 modifier = Modifier.size(36.dp),
                             )
@@ -837,7 +847,7 @@ private fun EditorialArtworkPlayer(
                             }
                             Icon(
                                 imageVector = icon,
-                                contentDescription = "Повтор",
+                                contentDescription = tr(R.string.common_repeat),
                                 tint = if (playback.repeatMode != RepeatMode.OFF) {
                                     dynamicColors.accent
                                 } else {
@@ -879,7 +889,7 @@ private fun EditorialArtworkPlayer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Lyrics,
-                                contentDescription = "Текст песни",
+                                contentDescription = tr(R.string.now_playing_lyrics),
                                 tint = if (lyricsState.lyrics !is Lyrics.Empty) {
                                     dynamicColors.accent
                                 } else {
@@ -894,7 +904,7 @@ private fun EditorialArtworkPlayer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Bedtime,
-                                contentDescription = "Таймер сна",
+                                contentDescription = tr(R.string.now_playing_sleep_timer),
                                 tint = if (playback.sleepTimerRemainingMs != null) {
                                     dynamicColors.accent
                                 } else {
@@ -915,7 +925,7 @@ private fun EditorialArtworkPlayer(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                    contentDescription = "Очередь",
+                                    contentDescription = tr(R.string.now_playing_queue),
                                     tint = dynamicColors.onSurface,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -985,12 +995,12 @@ private fun QueueBottomSheet(
             ) {
                 Column {
                     Text(
-                        text = "Очередь · ${queue.size}",
+                        text = tr(R.string.queue_header, queue.size),
                         style = MaterialTheme.typography.titleLarge,
                         color = dynamicColors.onSurface,
                     )
                     Text(
-                        text = "Потяни за ≡ чтобы изменить порядок",
+                        text = tr(R.string.queue_drag_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = dynamicColors.onSurfaceVariant,
                     )
@@ -1003,7 +1013,7 @@ private fun QueueBottomSheet(
                 ) {
                     Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("В плейлист", style = MaterialTheme.typography.labelMedium)
+                    Text(tr(R.string.queue_save_as_playlist), style = MaterialTheme.typography.labelMedium)
                 }
             }
 
@@ -1080,7 +1090,7 @@ private fun QueueBottomSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DragHandle,
-                                    contentDescription = "Перетащить",
+                                    contentDescription = tr(R.string.queue_drag),
                                     tint = dynamicColors.onSurfaceVariant,
                                 )
                             }
@@ -1131,7 +1141,7 @@ private fun QueueBottomSheet(
                             IconButton(onClick = { onRemoveItem(index) }) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Убрать из очереди",
+                                    contentDescription = tr(R.string.queue_remove),
                                     tint = dynamicColors.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -1157,10 +1167,10 @@ private fun SleepTimerSheet(
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Таймер сна", style = MaterialTheme.typography.titleLarge)
+            Text(tr(R.string.sleep_timer_title), style = MaterialTheme.typography.titleLarge)
             if (remainingMs != null) {
                 Text(
-                    text = "Остановится через ${formatDurationMs(remainingMs)}",
+                    text = tr(R.string.sleep_timer_remaining, formatDurationMs(remainingMs)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1176,7 +1186,7 @@ private fun SleepTimerSheet(
                         .clickable { onSelectMinutes(mins) },
                 ) {
                     Text(
-                        text = "$mins минут",
+                        text = tr(R.string.sleep_timer_minutes, mins),
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.padding(16.dp),
                     )
@@ -1187,7 +1197,7 @@ private fun SleepTimerSheet(
                     onClick = { onSelectMinutes(null) },
                     modifier = Modifier.align(Alignment.End),
                 ) {
-                    Text("Отключить таймер")
+                    Text(tr(R.string.sleep_timer_disable))
                 }
             }
             Spacer(Modifier.height(16.dp))

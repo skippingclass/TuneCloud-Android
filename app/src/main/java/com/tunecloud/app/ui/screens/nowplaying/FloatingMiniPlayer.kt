@@ -49,7 +49,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.tunecloud.app.R
 import com.tunecloud.app.player.PlaybackUiState
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.ui.components.ArtworkFallback
 import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.theme.DynamicPlayerColors
@@ -235,7 +237,7 @@ fun FloatingMiniPlayer(
                     ) {
                         Icon(
                             imageVector = if (song.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Избранное",
+                            contentDescription = tr(R.string.common_favorite),
                             tint = if (song.starred) dynamicColors.accent else dynamicColors.onSurfaceVariant,
                             modifier = Modifier.size(19.dp),
                         )
@@ -247,7 +249,7 @@ fun FloatingMiniPlayer(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Предыдущий трек",
+                            contentDescription = tr(R.string.common_previous),
                             tint = dynamicColors.onSurfaceVariant,
                             modifier = Modifier.size(20.dp),
                         )
@@ -263,7 +265,7 @@ fun FloatingMiniPlayer(
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playbackState.isPlaying) "Пауза" else "Играть",
+                                contentDescription = tr(if (playbackState.isPlaying) R.string.common_pause else R.string.common_play),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -275,7 +277,7 @@ fun FloatingMiniPlayer(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Следующий трек",
+                        contentDescription = tr(R.string.common_next),
                         tint = dynamicColors.onSurface,
                         modifier = Modifier.size(20.dp),
                     )

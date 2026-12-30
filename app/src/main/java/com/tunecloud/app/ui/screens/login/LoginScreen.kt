@@ -56,10 +56,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.ServerConfig
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.ui.components.TuneCloudLogoMark
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
+import com.tunecloud.app.ui.theme.tr
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -88,10 +90,10 @@ class LoginViewModel @Inject constructor(
     fun onUsernameChange(value: String) = _uiState.update { it.copy(username = value, error = null) }
     fun onPasswordChange(value: String) = _uiState.update { it.copy(password = value, error = null) }
 
-    fun submit(onSuccess: () -> Unit) {
+    fun submit(fillError: String, connectFailedError: String, onSuccess: () -> Unit) {
         val state = _uiState.value
         if (state.serverUrl.isBlank() || state.username.isBlank() || state.password.isBlank()) {
-            _uiState.update { it.copy(error = "Заполни адрес сервера, логин и пароль") }
+            _uiState.update { it.copy(error = fillError) }
             return
         }
         viewModelScope.launch {
@@ -112,7 +114,7 @@ class LoginViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             isLoading = false,
-                            error = err.message ?: "Не удалось подключиться к серверу",
+                            error = err.message ?: connectFailedError,
                         )
                     }
                 },
@@ -130,6 +132,8 @@ fun LoginScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
     var passwordVisible by remember { mutableStateOf(false) }
+    val fillAllFieldsErr = tr(R.string.login_fill_all_fields)
+    val connectFailedErr = tr(R.string.login_connect_failed)
 
     Box(
         modifier = Modifier
@@ -177,7 +181,7 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Подключи свой OpenSubsonic сервер",
+                text = tr(R.string.login_subtitle),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -197,7 +201,7 @@ fun LoginScreen(
                     OutlinedTextField(
                         value = state.serverUrl,
                         onValueChange = viewModel::onServerUrlChange,
-                        label = { Text("Адрес сервера") },
+                        label = { Text(tr(R.string.login_server_url)) },
                         placeholder = { Text("https://music.example.com") },
                         leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
                         singleLine = true,
@@ -215,7 +219,7 @@ fun LoginScreen(
                     OutlinedTextField(
                         value = state.username,
                         onValueChange = viewModel::onUsernameChange,
-                        label = { Text("Имя пользователя") },
+                        label = { Text(tr(R.string.login_username)) },
                         leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                         singleLine = true,
                         shape = RoundedCornerShape(16.dp),
@@ -229,13 +233,13 @@ fun LoginScreen(
                     OutlinedTextField(
                         value = state.password,
                         onValueChange = viewModel::onPasswordChange,
-                        label = { Text("Пароль") },
+                        label = { Text(tr(R.string.login_password)) },
                         leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                         trailingIcon = {
                             IconButton(onClick = { passwordVisible = !passwordVisible }) {
                                 Icon(
                                     imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Показать пароль",
+                                    contentDescription = tr(R.string.login_show_password),
                                 )
                             }
                         },
@@ -253,7 +257,7 @@ fun LoginScreen(
                         keyboardActions = KeyboardActions(
                             onDone = {
                                 focusManager.clearFocus()
-                                viewModel.submit(onLoginSuccess)
+                                viewModel.submit(fillAllFieldsErr, connectFailedErr, onLoginSuccess)
                             },
                         ),
                         modifier = Modifier.fillMaxWidth(),
@@ -281,7 +285,7 @@ fun LoginScreen(
                     Spacer(Modifier.height(4.dp))
 
                     Button(
-                        onClick = { viewModel.submit(onLoginSuccess) },
+                        onClick = { viewModel.submit(fillAllFieldsErr, connectFailedErr, onLoginSuccess) },
                         enabled = !state.isLoading,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
@@ -295,7 +299,7 @@ fun LoginScreen(
                             )
                         } else {
                             Text(
-                                text = "Войти и проверить сервер",
+                                text = tr(R.string.login_submit),
                                 style = MaterialTheme.typography.labelLarge,
                             )
                         }

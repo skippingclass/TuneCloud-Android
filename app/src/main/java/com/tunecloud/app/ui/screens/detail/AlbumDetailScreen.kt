@@ -48,7 +48,9 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.Album
+import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.ArtistRef
 import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.Playlist
@@ -196,7 +198,7 @@ fun AlbumDetailScreen(
 
     if (album == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.error ?: "Не удалось загрузить альбом")
+            Text(state.error ?: tr(R.string.album_load_error))
         }
         return
     }
@@ -244,7 +246,7 @@ fun AlbumDetailScreen(
                             modifier = Modifier.size(40.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
                             }
                         }
                         HeartBurstButton(
@@ -309,7 +311,7 @@ fun AlbumDetailScreen(
                         text = listOfNotNull(
                             album.year?.toString(),
                             album.genre?.takeIf { it.isNotBlank() },
-                            "${album.songs.size} треков",
+                            tr(R.string.common_tracks_count, album.songs.size),
                             formatDurationSec(album.durationSec),
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
@@ -344,7 +346,7 @@ fun AlbumDetailScreen(
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text("Играть", style = MaterialTheme.typography.labelLarge)
+                            Text(tr(R.string.common_play), style = MaterialTheme.typography.labelLarge)
                         }
                         Surface(
                             onClick = { viewModel.playerController.playSongs(album.songs, 0, shuffle = true, source = albumSource) },
@@ -362,7 +364,7 @@ fun AlbumDetailScreen(
                             ) {
                                 Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Перемешать", style = MaterialTheme.typography.labelLarge)
+                                Text(tr(R.string.common_shuffle), style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
@@ -374,7 +376,7 @@ fun AlbumDetailScreen(
             if (showDiscHeaders) {
                 item(key = "disc_$discNum") {
                     Text(
-                        text = "Диск $discNum",
+                        text = tr(R.string.album_disc, discNum),
                         style = MaterialTheme.typography.labelLarge,
                         color = artColors.accent,
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),

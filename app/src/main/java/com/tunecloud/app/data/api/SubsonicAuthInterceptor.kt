@@ -29,9 +29,9 @@ class SubsonicAuthInterceptor @Inject constructor(
         }
 
         val config = serverHolder.get()
-            ?: throw IOException("Не настроен сервер TuneCloud")
+            ?: throw IOException("TuneCloud server is not configured")
         val baseHttpUrl = config.normalizedBaseUrl().toHttpUrlOrNull()
-            ?: throw IOException("Некорректный URL сервера: ${config.baseUrl}")
+            ?: throw IOException("Invalid server URL: ${config.baseUrl}")
 
         val newUrlBuilder = baseHttpUrl.newBuilder()
         original.url.encodedPathSegments.filter { it.isNotEmpty() }.forEach { segment ->

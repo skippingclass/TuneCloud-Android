@@ -24,7 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.ArtistRef
+import com.tunecloud.app.ui.theme.tr
 
 private val ARTIST_DELIMITER_REGEX = Regex(
     """(?:\s*[,;]\s*|\s+(?:feat\.?|ft\.?|featuring|vs\.?)\s+)""",
@@ -121,7 +123,7 @@ fun ArtistPickerBottomSheet(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = "Артисты",
+                text = tr(R.string.artists_picker_title),
                 style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             )

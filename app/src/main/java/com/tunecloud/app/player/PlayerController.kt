@@ -3,6 +3,7 @@ package com.tunecloud.app.player
 import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
+import com.tunecloud.app.R
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -119,7 +120,14 @@ class PlayerController @Inject constructor(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            _state.update { it.copy(errorMessage = "Ошибка воспроизведения: ${error.localizedMessage ?: error.errorCodeName}") }
+            _state.update {
+                it.copy(
+                    errorMessage = context.getString(
+                        R.string.error_playback,
+                        error.localizedMessage ?: error.errorCodeName,
+                    )
+                )
+            }
         }
     }
 
@@ -163,7 +171,7 @@ class PlayerController @Inject constructor(
                 syncFromPlayer(mc, rebuildQueue = true)
             }
         } catch (_: Exception) {
-            _state.update { it.copy(errorMessage = "Не удалось подключиться к аудиосервису") }
+            _state.update { it.copy(errorMessage = context.getString(R.string.error_audio_service)) }
             null
         }
     }

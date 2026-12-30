@@ -1,4 +1,205 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TuneCloud</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_library">Library</string>
+
+    <!-- Common -->
+    <string name="common_back">Back</string>
+    <string name="common_close">Close</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_cancel">Cancel</string>
+    <string name="common_save">Save</string>
+    <string name="common_create">Create</string>
+    <string name="common_play">Play</string>
+    <string name="common_pause">Pause</string>
+    <string name="common_listen">Listen</string>
+    <string name="common_shuffle">Shuffle</string>
+    <string name="common_repeat">Repeat</string>
+    <string name="common_previous">Previous</string>
+    <string name="common_next">Next</string>
+    <string name="common_favorite">Favorite</string>
+    <string name="common_more">More</string>
+    <string name="common_collapse">Collapse</string>
+    <string name="common_untitled">Untitled</string>
+    <string name="common_playlist">Playlist</string>
+    <string name="common_tracks_count">%1$d tracks</string>
+    <string name="common_albums_short">%1$d alb.</string>
+    <string name="common_releases_count">%1$d releases</string>
+
+    <!-- Login -->
+    <string name="login_subtitle">Connect your OpenSubsonic server</string>
+    <string name="login_server_url">Server URL</string>
+    <string name="login_username">Username</string>
+    <string name="login_password">Password</string>
+    <string name="login_show_password">Show password</string>
+    <string name="login_submit">Sign in &amp; verify server</string>
+    <string name="login_fill_all_fields">Fill in server URL, username, and password</string>
+    <string name="login_connect_failed">Failed to connect to server</string>
+
+    <!-- Home -->
+    <string name="home_mix">Mix</string>
+    <string name="home_settings">Settings</string>
+    <string name="home_on_repeat">On repeat</string>
+    <string name="home_favorites">Favorites</string>
+    <string name="home_liked_tracks">Liked Songs</string>
+    <string name="home_random_mix">Random Mix</string>
+    <string name="home_album_of_moment">Album of the moment</string>
+    <string name="home_reroll_album">Another album</string>
+    <string name="home_open_album">Open album</string>
+    <string name="home_recently_played">Recently played</string>
+    <string name="home_recently_added">Recently added</string>
+    <string name="home_most_played">Most played</string>
+    <string name="home_rediscover">Rediscover</string>
+    <string name="home_starred_albums">Starred albums</string>
+
+    <!-- Library -->
+    <string name="library_title">Library</string>
+    <string name="library_tab_albums">Albums</string>
+    <string name="library_tab_artists">Artists</string>
+    <string name="library_tab_songs">Tracks</string>
+    <string name="library_tab_playlists">Playlists</string>
+    <string name="library_sort">Sort</string>
+    <string name="library_grid_density">Grid density</string>
+    <string name="library_filter_albums">Filter albums…</string>
+    <string name="library_filter_artists">Filter artists…</string>
+    <string name="library_filter_songs">Filter tracks…</string>
+    <string name="library_songs_random">Random</string>
+    <string name="library_songs_starred">Starred</string>
+    <string name="library_no_playlists">No playlists yet</string>
+    <string name="library_create_playlist">Create playlist</string>
+    <string name="library_delete_playlist">Delete playlist</string>
+    <string name="library_new_playlist">New playlist</string>
+    <string name="library_playlist_name">Name</string>
+
+    <!-- Search -->
+    <string name="search_title">Search</string>
+    <string name="search_placeholder">Tracks, albums, artists…</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_prompt">Type to search your server</string>
+    <string name="search_empty">Nothing found for “%1$s”</string>
+    <string name="search_section_albums">Albums · %1$d</string>
+    <string name="search_section_artists">Artists · %1$d</string>
+    <string name="search_section_songs">Tracks · %1$d</string>
+
+    <!-- Album / Artist / Playlist Details -->
+    <string name="album_load_error">Failed to load album</string>
+    <string name="album_disc">Disc %1$d</string>
+    <string name="artist_not_found">Artist not found</string>
+    <string name="artist_filter_all">All</string>
+    <string name="artist_filter_albums">Albums</string>
+    <string name="artist_filter_singles">Singles &amp; EP</string>
+    <string name="artist_top_songs">Popular tracks</string>
+    <string name="artist_show_less">Show less</string>
+    <string name="artist_show_more">Show more (%1$d)</string>
+    <string name="artist_discography">Discography</string>
+    <string name="artist_similar">Similar artists</string>
+    <string name="artist_about">About artist</string>
+    <string name="playlist_not_found">Playlist not found</string>
+    <string name="playlist_rename">Rename</string>
+    <string name="playlist_rename_title">Rename playlist</string>
+    <string name="playlist_remove_song">Remove from playlist</string>
+
+    <!-- Now Playing, Mini Player, Lyrics, Queue, Sleep Timer -->
+    <string name="source_album">Playing from Album</string>
+    <string name="source_artist">Playing from Artist</string>
+    <string name="source_playlist">Playing from Playlist</string>
+    <string name="source_favorites">Playing from Favorites</string>
+    <string name="source_library">Playing from Library</string>
+    <string name="source_search">Playing from Search</string>
+    <string name="source_mix">Playing from Mix</string>
+    <string name="now_playing_add_to_playlist">Add to playlist</string>
+    <string name="now_playing_lyrics">Lyrics</string>
+    <string name="now_playing_sleep_timer">Sleep timer</string>
+    <string name="now_playing_queue">Queue</string>
+    <string name="queue_header">Queue · %1$d</string>
+    <string name="queue_drag_hint">Drag ≡ to reorder</string>
+    <string name="queue_save_as_playlist">To playlist</string>
+    <string name="queue_save_dialog_title">Save queue as playlist</string>
+    <string name="queue_save_dialog_label">Playlist name</string>
+    <string name="queue_default_name">TuneCloud Queue</string>
+    <string name="queue_drag">Drag</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="sleep_timer_title">Sleep timer</string>
+    <string name="sleep_timer_remaining">Stops in %1$s</string>
+    <string name="sleep_timer_minutes">%1$d minutes</string>
+    <string name="sleep_timer_disable">Turn off timer</string>
+    <string name="lyrics_title">Lyrics</string>
+    <string name="lyrics_expand">Expand lyrics</string>
+    <string name="lyrics_close">Close lyrics</string>
+    <string name="lyrics_loading">Loading lyrics…</string>
+    <string name="lyrics_not_found">Lyrics not found on server</string>
+    <string name="artists_picker_title">Artists</string>
+
+    <!-- Track actions & playlist dialog -->
+    <string name="action_play_next">Play next</string>
+    <string name="action_add_to_queue">Add to end of queue</string>
+    <string name="action_add_favorite">Add to favorites</string>
+    <string name="action_remove_favorite">Remove from favorites</string>
+    <string name="action_add_to_playlist">Add to playlist</string>
+    <string name="action_go_to_album">Go to album</string>
+    <string name="action_go_to_artist">Go to artist</string>
+    <string name="playlist_create_and_add">Create “%1$s” &amp; add</string>
+    <string name="feedback_added_to_playlist">Added to playlist</string>
+    <string name="feedback_playlist_created">Playlist “%1$s” created</string>
+
+    <!-- Settings & Enum Labels -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_player">Player &amp; Interface</string>
+    <string name="settings_language">Language</string>
+    <string name="lang_system">System</string>
+    <string name="lang_english">English</string>
+    <string name="lang_russian">Русский</string>
+    <string name="settings_seekbar_style">Seek bar style</string>
+    <string name="settings_font">Font</string>
+    <string name="settings_ambient_title">Liquid Ambient background</string>
+    <string name="settings_ambient_subtitle">Soft artwork glow in Now Playing and lyrics</string>
+    <string name="settings_lyrics_card_title">Lyrics preview card</string>
+    <string name="settings_lyrics_card_subtitle">Live synced lyrics card below Now Playing</string>
+    <string name="settings_animated_covers_title">Apple Music animated covers</string>
+    <string name="settings_animated_covers_subtitle">Looping motion album covers from TuneCloud</string>
+    <string name="settings_section_theme">Theme &amp; Colors</string>
+    <string name="settings_dynamic_colors_title">Material You wallpaper colors</string>
+    <string name="settings_dynamic_colors_subtitle">When off, UI softly tints from the active cover art</string>
+    <string name="settings_section_quality">Stream Quality &amp; Transcoding</string>
+    <string name="settings_section_cache">Cache &amp; Storage</string>
+    <string name="settings_audio_cache_limit">Audio cache limit (LRU): %1$d MB</string>
+    <string name="settings_clear_audio">Audio (%1$s)</string>
+    <string name="settings_clear_images">Covers (%1$s)</string>
+    <string name="settings_section_server">TuneCloud Server</string>
+    <string name="settings_server_user">User: %1$s</string>
+    <string name="settings_scanning">Scanning (%1$d)…</string>
+    <string name="settings_rescan">Rescan library (startScan)</string>
+    <string name="settings_logout">Sign out of server</string>
+    <string name="settings_status_audio_cleared">Audio cache cleared</string>
+    <string name="settings_status_images_cleared">Cover cache cleared</string>
+    <string name="settings_status_scan_started">Library rescan started</string>
+    <string name="settings_status_scan_error">Rescan error: %1$s</string>
+    <string name="settings_status_scan_done">Rescan complete · indexed tracks: %1$d</string>
+
+    <!-- Enum labels -->
+    <string name="theme_midnight">Obsidian (TuneCloud)</string>
+    <string name="theme_amoled">AMOLED Black</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_system">System</string>
+    <string name="quality_original">Original (Bit-perfect)</string>
+    <string name="seekbar_wavy">Wavy (Material 3 Expressive)</string>
+    <string name="seekbar_waveform">Waveform (Namida)</string>
+    <string name="seekbar_slim">Minimal (Spotify / TuneCloud)</string>
+    <string name="font_google_sans">Google Sans</string>
+    <string name="sort_recent">Recent</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_frequent">Most played</string>
+    <string name="sort_random">Random</string>
+    <string name="sort_by_name">By title</string>
+    <string name="sort_by_artist">By artist</string>
+    <string name="sort_starred">Starred</string>
+
+    <!-- Player errors -->
+    <string name="error_playback">Playback error: %1$s</string>
+    <string name="error_audio_service">Could not connect to audio service</string>
 </resources>

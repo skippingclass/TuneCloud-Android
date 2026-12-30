@@ -26,7 +26,7 @@ data class SubsonicEnvelope(
             val err = response.error
             throw SubsonicException(
                 code = err?.code ?: 0,
-                message = err?.message ?: "Ошибка OpenSubsonic API",
+                message = err?.message ?: "OpenSubsonic API error",
             )
         }
         return response
@@ -129,7 +129,7 @@ data class AlbumDto(
 ) {
     fun toDomain(): Album = Album(
         id = id,
-        title = title ?: name ?: "Без названия",
+        title = title ?: name ?: "Untitled",
         artist = displayArtist ?: artist,
         artistId = artistId,
         artists = artists.mapNotNull { it.toDomain() },
@@ -152,7 +152,7 @@ data class RandomSongsDto(
 @Serializable
 data class SongDto(
     val id: String,
-    val title: String = "Без названия",
+    val title: String = "Untitled",
     val artist: String = "",
     val displayArtist: String? = null,
     val artistId: String? = null,
@@ -237,7 +237,7 @@ data class PlaylistsContainerDto(
 @Serializable
 data class PlaylistDto(
     val id: String,
-    val name: String = "Плейлист",
+    val name: String = "Playlist",
     val comment: String? = null,
     val songCount: Int = 0,
     val duration: Int = 0,

@@ -3,6 +3,7 @@ package com.tunecloud.app.domain.repository
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.AlbumListType
 import com.tunecloud.app.domain.model.AppFontStyle
+import com.tunecloud.app.domain.model.AppLanguage
 import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.ArtistInfo
 import com.tunecloud.app.domain.model.GridDensity
@@ -93,4 +94,5 @@ interface SettingsRepository {
     suspend fun setLiquidAmbienceEnabled(enabled: Boolean)
     suspend fun setShowLyricsPreviewCard(enabled: Boolean)
     suspend fun setAnimatedCoversEnabled(enabled: Boolean)
+    suspend fun setAppLanguage(language: AppLanguage)
 }
