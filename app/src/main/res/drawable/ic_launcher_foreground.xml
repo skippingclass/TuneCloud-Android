@@ -4,8 +4,24 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Stylized sound-wave cloud + music note emblem -->
+    <!--
+        Authentic TuneCloud 3-bar emblem from skippingclass/TuneCloud (client/public/pwa-maskable.svg)
+        Original 64x64:
+          rect1: x=16 y=25 w=6 h=20 rx=3
+          rect2: x=29 y=14 w=6 h=36 rx=3
+          rect3: x=42 y=21 w=6 h=23 rx=3
+        Mapped centered into Android Adaptive Icon safe zone (66x66 inside 108x108, scale=1.08, offset=19.44):
+          bar1: x=36.72 y=46.44 w=6.48 h=21.60 r=3.24
+          bar2: x=50.76 y=34.56 w=6.48 h=38.88 r=3.24
+          bar3: x=64.80 y=42.12 w=6.48 h=24.84 r=3.24
+    -->
     <path
-        android:fillColor="#FF9BB2FF"
-        android:pathData="M45,34 L69,28 C71.2,27.5 73,29.1 73,31.4 L73,63.5 C73,68.8 68.5,73 63,73 C57.5,73 53,68.8 53,63.5 C53,58.2 57.5,54 63,54 C65.1,54 67,54.6 68.5,55.7 L68.5,38.4 L49.5,43.1 L49.5,67.5 C49.5,72.8 45,77 39.5,77 C34,77 29.5,72.8 29.5,67.5 C29.5,62.2 34,58 39.5,58 C41.6,58 43.5,58.6 45,59.7 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M39.96,46.44 A3.24,3.24 0 0,1 43.20,49.68 L43.20,64.80 A3.24,3.24 0 0,1 39.96,68.04 A3.24,3.24 0 0,1 36.72,64.80 L36.72,49.68 A3.24,3.24 0 0,1 39.96,46.44 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54.00,34.56 A3.24,3.24 0 0,1 57.24,37.80 L57.24,70.20 A3.24,3.24 0 0,1 54.00,73.44 A3.24,3.24 0 0,1 50.76,70.20 L50.76,37.80 A3.24,3.24 0 0,1 54.00,34.56 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M68.04,42.12 A3.24,3.24 0 0,1 71.28,45.36 L71.28,63.72 A3.24,3.24 0 0,1 68.04,66.96 A3.24,3.24 0 0,1 64.80,63.72 L64.80,45.36 A3.24,3.24 0 0,1 68.04,42.12 Z" />
 </vector>
