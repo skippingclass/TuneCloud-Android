@@ -37,7 +37,7 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -411,7 +411,7 @@ fun HomeScreen(
                     item(key = "frequent") {
                         AlbumCarouselSection(
                             title = "Часто слушаемые",
-                            icon = Icons.Rounded.TrendingUp,
+                            icon = Icons.AutoMirrored.Rounded.TrendingUp,
                             albums = state.frequentAlbums,
                             coverUrlProvider = { viewModel.coverUrl(it, 480) },
                             onAlbumClick = onOpenAlbum,

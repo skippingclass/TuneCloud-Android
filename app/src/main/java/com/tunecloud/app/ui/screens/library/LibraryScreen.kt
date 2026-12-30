@@ -1,6 +1,7 @@
 package com.tunecloud.app.ui.screens.library
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -9,6 +10,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,23 +32,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +62,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -69,6 +78,7 @@ import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.GridDensity
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
+import com.tunecloud.app.domain.model.TrackRowStyle
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.domain.repository.SettingsRepository
@@ -82,6 +92,7 @@ import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
 import com.tunecloud.app.ui.components.expressiveClickable
 import com.tunecloud.app.ui.components.formatDurationSec
+import com.tunecloud.app.ui.theme.LocalDesignSettings
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -100,7 +111,8 @@ enum class LibraryTab(val label: String) {
 
 data class LibraryUiState(
     val selectedTab: LibraryTab = LibraryTab.ALBUMS,
-    val albumSort: AlbumListType = AlbumListType.ALPHABETICAL_BY_NAME,
+    val filterText: String = "",
+    val albumSort: AlbumListType = AlbumListType.NEWEST,
     val gridDensity: GridDensity = GridDensity.STANDARD,
     val albums: List<Album> = emptyList(),
     val artists: List<Artist> = emptyList(),
@@ -134,8 +146,12 @@ class LibraryViewModel @Inject constructor(
 
     fun coverUrl(id: String?, size: Int = 480): String? = authRepository.buildCoverArtUrl(id, size)
 
+    fun onFilterChange(text: String) {
+        _uiState.update { it.copy(filterText = text) }
+    }
+
     fun selectTab(tab: LibraryTab) {
-        _uiState.update { it.copy(selectedTab = tab) }
+        _uiState.update { it.copy(selectedTab = tab, filterText = "") }
         when (tab) {
             LibraryTab.ALBUMS -> if (_uiState.value.albums.isEmpty()) loadAlbums()
             LibraryTab.ARTISTS -> if (_uiState.value.artists.isEmpty()) loadArtists()
@@ -166,7 +182,7 @@ class LibraryViewModel @Inject constructor(
     fun loadAlbums(sort: AlbumListType = _uiState.value.albumSort) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
-            libraryRepository.getAlbumList(sort, size = 120).fold(
+            libraryRepository.getAlbumList(sort, size = 160).fold(
                 onSuccess = { list -> _uiState.update { it.copy(albums = list, isLoading = false) } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
             )
@@ -254,16 +270,40 @@ fun LibraryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playerController.state.collectAsStateWithLifecycle()
     val hairline = LocalHairlineBorder.current
+    val designSettings = LocalDesignSettings.current
+
     var activeSongMenu by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
+    val q = state.filterText.trim()
+    val filteredAlbums = remember(state.albums, q) {
+        if (q.isEmpty()) state.albums
+        else state.albums.filter {
+            it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
+        }
+    }
+    val filteredArtists = remember(state.artists, q) {
+        if (q.isEmpty()) state.artists
+        else state.artists.filter { it.name.contains(q, ignoreCase = true) }
+    }
+    val filteredSongs = remember(state.songs, q) {
+        if (q.isEmpty()) state.songs
+        else state.songs.filter {
+            it.title.contains(q, ignoreCase = true) ||
+                it.artist.contains(q, ignoreCase = true) ||
+                it.album.contains(q, ignoreCase = true)
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // Editorial clean header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -271,52 +311,219 @@ fun LibraryScreen(
                     text = "Библиотека",
                     style = MaterialTheme.typography.headlineLarge,
                 )
-                if (state.selectedTab == LibraryTab.ALBUMS) {
-                    Surface(
-                        onClick = viewModel::toggleGridDensity,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(0.8.dp, hairline),
-                        modifier = Modifier.size(38.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = if (state.gridDensity == GridDensity.STANDARD) {
-                                    Icons.Rounded.ViewModule
-                                } else {
-                                    Icons.Rounded.GridView
-                                },
-                                contentDescription = "Плотность сетки",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.selectedTab == LibraryTab.ALBUMS) {
+                        Box {
+                            Surface(
+                                onClick = { sortMenuExpanded = true },
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(0.8.dp, hairline),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Rounded.Sort,
+                                        contentDescription = "Сортировка",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = state.albumSort.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                }
+                            }
+                            DropdownMenu(
+                                expanded = sortMenuExpanded,
+                                onDismissRequest = { sortMenuExpanded = false },
+                            ) {
+                                listOf(
+                                    AlbumListType.NEWEST,
+                                    AlbumListType.RECENT,
+                                    AlbumListType.ALPHABETICAL_BY_NAME,
+                                    AlbumListType.ALPHABETICAL_BY_ARTIST,
+                                    AlbumListType.FREQUENT,
+                                    AlbumListType.RANDOM,
+                                    AlbumListType.STARRED,
+                                ).forEach { sort ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = sort.label,
+                                                fontWeight = if (sort == state.albumSort) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (sort == state.albumSort) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        },
+                                        onClick = {
+                                            sortMenuExpanded = false
+                                            viewModel.selectAlbumSort(sort)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = viewModel::toggleGridDensity,
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(0.8.dp, hairline),
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (state.gridDensity == GridDensity.STANDARD) {
+                                        Icons.Rounded.ViewModule
+                                    } else {
+                                        Icons.Rounded.GridView
+                                    },
+                                    contentDescription = "Плотность сетки",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else if (state.selectedTab == LibraryTab.SONGS && filteredSongs.isNotEmpty()) {
+                        Surface(
+                            onClick = {
+                                viewModel.playerController.playSongs(
+                                    filteredSongs,
+                                    startIndex = 0,
+                                    shuffle = true,
+                                )
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(0.8.dp, hairline),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Shuffle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text("Перемешать", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
                 }
             }
 
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
+            // Sleek Spotify / TuneCloud horizontal pill tabs (no cramped segmented box!)
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                LibraryTab.entries.forEachIndexed { index, tab ->
-                    SegmentedButton(
-                        selected = state.selectedTab == tab,
-                        onClick = { viewModel.selectTab(tab) },
-                        shape = SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = LibraryTab.entries.size,
-                        ),
-                        label = {
-                            Text(
-                                text = tab.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                items(LibraryTab.entries) { tab ->
+                    val selected = state.selectedTab == tab
+                    val bg by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
                         },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "tabBg",
                     )
+                    val fg by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "tabFg",
+                    )
+                    Surface(
+                        onClick = { viewModel.selectTab(tab) },
+                        shape = RoundedCornerShape(50),
+                        color = bg,
+                        border = if (selected) null else BorderStroke(0.8.dp, hairline),
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = fg,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        )
+                    }
+                }
+            }
+
+            // Compact inline filter bar (TuneCloud toolbar style)
+            if (state.selectedTab != LibraryTab.PLAYLISTS) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(0.8.dp, hairline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp)
+                        .height(40.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (state.filterText.isEmpty()) {
+                                Text(
+                                    text = when (state.selectedTab) {
+                                        LibraryTab.ALBUMS -> "Фильтр по альбомам..."
+                                        LibraryTab.ARTISTS -> "Фильтр по артистам..."
+                                        LibraryTab.SONGS -> "Фильтр по трекам..."
+                                        LibraryTab.PLAYLISTS -> ""
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                )
+                            }
+                            BasicTextField(
+                                value = state.filterText,
+                                onValueChange = viewModel::onFilterChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (state.filterText.isNotEmpty()) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Очистить",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { viewModel.onFilterChange("") },
+                            )
+                        }
+                    }
                 }
             }
 
@@ -333,11 +540,11 @@ fun LibraryScreen(
                         val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
                         (slideInHorizontally(
                             animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                            initialOffsetX = { dir * (it / 6) },
+                            initialOffsetX = { dir * (it / 7) },
                         ) + fadeIn()) togetherWith
                             (slideOutHorizontally(
                                 animationSpec = spring(stiffness = Spring.StiffnessMedium),
-                                targetOffsetX = { -dir * (it / 6) },
+                                targetOffsetX = { -dir * (it / 7) },
                             ) + fadeOut())
                     },
                     label = "libraryTabContent",
@@ -345,49 +552,27 @@ fun LibraryScreen(
                 ) { activeTab ->
                     when (activeTab) {
                         LibraryTab.ALBUMS -> {
-                            Column(Modifier.fillMaxSize()) {
-                                val sortOptions = listOf(
-                                    AlbumListType.ALPHABETICAL_BY_NAME,
-                                    AlbumListType.ALPHABETICAL_BY_ARTIST,
-                                    AlbumListType.NEWEST,
-                                    AlbumListType.RECENT,
-                                    AlbumListType.RANDOM,
-                                    AlbumListType.STARRED,
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    items(sortOptions) { sort ->
-                                        FilterChip(
-                                            selected = state.albumSort == sort,
-                                            onClick = { viewModel.selectAlbumSort(sort) },
-                                            label = { Text(sort.label) },
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                LazyVerticalGrid(
-                                    columns = GridCells.Fixed(state.gridDensity.columns),
-                                    contentPadding = PaddingValues(
-                                        start = 14.dp,
-                                        end = 14.dp,
-                                        top = 4.dp,
-                                        bottom = bottomContentPadding.calculateBottomPadding() + 24.dp,
-                                    ),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
-                                    items(state.albums, key = { it.id }) { album ->
-                                        AlbumCard(
-                                            album = album,
-                                            coverUrl = viewModel.coverUrl(album.coverArtId),
-                                            onClick = { onOpenAlbum(album.id) },
-                                            compact = state.gridDensity == GridDensity.COMPACT,
-                                            modifier = Modifier.animateItem(),
-                                        )
-                                    }
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(state.gridDensity.columns),
+                                contentPadding = PaddingValues(
+                                    start = 16.dp,
+                                    end = 16.dp,
+                                    top = 2.dp,
+                                    bottom = bottomContentPadding.calculateBottomPadding() + 24.dp,
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                items(filteredAlbums, key = { it.id }) { album ->
+                                    AlbumCard(
+                                        album = album,
+                                        coverUrl = viewModel.coverUrl(album.coverArtId),
+                                        onClick = { onOpenAlbum(album.id) },
+                                        compact = state.gridDensity == GridDensity.COMPACT,
+                                        showMetaFooter = true,
+                                        modifier = Modifier.animateItem(),
+                                    )
                                 }
                             }
                         }
@@ -395,12 +580,12 @@ fun LibraryScreen(
                         LibraryTab.ARTISTS -> {
                             LazyColumn(
                                 contentPadding = PaddingValues(
-                                    top = 4.dp,
+                                    top = 2.dp,
                                     bottom = bottomContentPadding.calculateBottomPadding() + 24.dp,
                                 ),
                                 modifier = Modifier.fillMaxSize(),
                             ) {
-                                items(state.artists, key = { it.id }) { artist ->
+                                items(filteredArtists, key = { it.id }) { artist ->
                                     ArtistRow(
                                         artist = artist,
                                         coverUrl = viewModel.coverUrl(artist.coverArtId, 240),
@@ -416,63 +601,40 @@ fun LibraryScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
+                                        .padding(horizontal = 18.dp, vertical = 2.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    FilterChip(
+                                    SmallModePill(
+                                        label = "Случайные",
                                         selected = !state.showStarredSongsOnly,
                                         onClick = { viewModel.toggleStarredSongsFilter(false) },
-                                        label = { Text("Случайные") },
                                     )
-                                    FilterChip(
+                                    SmallModePill(
+                                        label = "Избранные",
                                         selected = state.showStarredSongsOnly,
                                         onClick = { viewModel.toggleStarredSongsFilter(true) },
-                                        label = { Text("Избранные") },
                                     )
-                                    Spacer(Modifier.weight(1f))
-                                    if (state.songs.isNotEmpty()) {
-                                        Surface(
-                                            onClick = {
-                                                viewModel.playerController.playSongs(
-                                                    state.songs,
-                                                    startIndex = 0,
-                                                    shuffle = true,
-                                                )
-                                            },
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.surfaceContainer,
-                                            border = BorderStroke(0.8.dp, hairline),
-                                            modifier = Modifier.size(36.dp),
-                                        ) {
-                                            Box(contentAlignment = Alignment.Center) {
-                                                Icon(
-                                                    Icons.Rounded.Shuffle,
-                                                    contentDescription = "Перемешать",
-                                                    modifier = Modifier.size(18.dp),
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
+                                Spacer(Modifier.height(6.dp))
                                 LazyColumn(
                                     contentPadding = PaddingValues(
-                                        start = 14.dp,
-                                        end = 14.dp,
-                                        top = 6.dp,
+                                        start = if (designSettings.trackRowStyle == TrackRowStyle.CARDS_NAMIDA) 14.dp else 10.dp,
+                                        end = if (designSettings.trackRowStyle == TrackRowStyle.CARDS_NAMIDA) 14.dp else 10.dp,
+                                        top = 2.dp,
                                         bottom = bottomContentPadding.calculateBottomPadding() + 24.dp,
                                     ),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
-                                    itemsIndexed(state.songs, key = { idx, s -> "${s.id}_$idx" }) { index, song ->
+                                    itemsIndexed(filteredSongs, key = { idx, s -> "${s.id}_$idx" }) { index, song ->
                                         SongListRow(
                                             song = song,
                                             coverUrl = viewModel.coverUrl(song.coverArtId, 200),
                                             isCurrent = playbackState.currentSong?.id == song.id,
                                             isPlaying = playbackState.isPlaying,
-                                            onClick = { viewModel.playerController.playSongs(state.songs, index) },
+                                            onClick = { viewModel.playerController.playSongs(filteredSongs, index) },
                                             onMoreClick = { activeSongMenu = song },
                                             onToggleStar = { viewModel.toggleSongStar(song) },
+                                            showDivider = index < filteredSongs.lastIndex,
                                             modifier = Modifier.animateItem(),
                                         )
                                     }
@@ -485,26 +647,22 @@ fun LibraryScreen(
                                 contentPadding = PaddingValues(
                                     start = 16.dp,
                                     end = 16.dp,
-                                    top = 8.dp,
+                                    top = 4.dp,
                                     bottom = bottomContentPadding.calculateBottomPadding() + 88.dp,
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxSize(),
                             ) {
-                                items(state.playlists, key = { it.id }) { playlist ->
-                                    Surface(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateItem()
-                                            .expressiveClickable(pressedScale = 0.98f) {
-                                                onOpenPlaylist(playlist.id)
-                                            },
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainer,
-                                        border = BorderStroke(0.8.dp, hairline),
-                                    ) {
+                                itemsIndexed(state.playlists, key = { _, p -> p.id }) { idx, playlist ->
+                                    Column(modifier = Modifier.animateItem()) {
                                         Row(
-                                            modifier = Modifier.padding(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .expressiveClickable(pressedScale = 0.985f) {
+                                                    onOpenPlaylist(playlist.id)
+                                                }
+                                                .padding(vertical = 8.dp, horizontal = 4.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             CoverArtwork(
@@ -512,7 +670,7 @@ fun LibraryScreen(
                                                 coverArtUrl = viewModel.coverUrl(playlist.coverArtId, 300),
                                                 contentDescription = playlist.name,
                                                 shape = RoundedCornerShape(12.dp),
-                                                modifier = Modifier.size(54.dp),
+                                                modifier = Modifier.size(56.dp),
                                             )
                                             Spacer(Modifier.width(14.dp))
                                             Column(Modifier.weight(1f)) {
@@ -533,8 +691,16 @@ fun LibraryScreen(
                                                     imageVector = Icons.Rounded.Delete,
                                                     contentDescription = "Удалить плейлист",
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(20.dp),
                                                 )
                                             }
+                                        }
+                                        if (idx < state.playlists.lastIndex) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 74.dp),
+                                                thickness = 0.5.dp,
+                                                color = hairline.copy(alpha = 0.5f),
+                                            )
                                         }
                                     }
                                 }
@@ -543,7 +709,7 @@ fun LibraryScreen(
                                         Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(40.dp),
+                                                .padding(44.dp),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
                                         ) {
@@ -639,6 +805,31 @@ fun LibraryScreen(
                     Text("Отмена")
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun SmallModePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val hairline = LocalHairlineBorder.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        border = BorderStroke(
+            0.8.dp,
+            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else hairline,
+        ),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
 }
