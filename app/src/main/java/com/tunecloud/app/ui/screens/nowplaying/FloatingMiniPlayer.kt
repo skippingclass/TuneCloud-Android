@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -110,11 +108,6 @@ fun FloatingMiniPlayer(
         ),
         label = "miniHeartScale",
     )
-    val progress = if (playbackState.durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
 
     with(sharedTransitionScope) {
         Surface(
@@ -175,28 +168,12 @@ fun FloatingMiniPlayer(
             tonalElevation = 8.dp,
             shadowElevation = 12.dp,
         ) {
-            Column {
-                // Clean straight progress bar along the top edge (zero wavy artifacts)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(Color.White.copy(alpha = 0.08f)),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(2.5.dp)
-                            .background(dynamicColors.accent),
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                     CoverArtwork(
                         coverArtId = song.coverArtId,
                         coverArtUrl = coverUrl,
@@ -292,17 +269,16 @@ fun FloatingMiniPlayer(
                         }
                     }
 
-                    IconButton(
-                        onClick = onSkipNext,
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Следующий трек",
-                            tint = dynamicColors.onSurface,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                IconButton(
+                    onClick = onSkipNext,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SkipNext,
+                        contentDescription = "Следующий трек",
+                        tint = dynamicColors.onSurface,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }

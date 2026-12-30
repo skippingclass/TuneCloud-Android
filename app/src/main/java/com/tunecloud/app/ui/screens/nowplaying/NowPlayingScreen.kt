@@ -19,6 +19,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -95,19 +97,25 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -264,8 +272,16 @@ fun NowPlayingScreen(
                     }
                 },
         ) {
-            // Living multi-orb artwork ambient background (or calm vertical gradient)
-            if (design.liquidAmbienceEnabled) {
+            // Background: living artwork canvas in Lyrics mode, or multi-orb / calm gradient in Artwork mode
+            if (mode == NowPlayingMode.LYRICS) {
+                BlurredArtworkCanvas(
+                    coverArtId = song.coverArtId,
+                    coverArtUrl = viewModel.coverUrl(song.coverArtId, 500),
+                    fallbackColor = dynamicColors.backgroundTop,
+                    isPlaying = playback.isPlaying,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else if (design.liquidAmbienceEnabled) {
                 LiquidAmbientBackground(
                     colors = dynamicColors,
                     isPlaying = playback.isPlaying,
@@ -841,11 +857,14 @@ private fun EditorialArtworkPlayer(
                 }
             }
 
-            // Scrollable below the fold: Spotify-inspired Live Lyrics Preview Card
+            // Scrollable below the fold: Redesigned Spicy-style Live Lyrics Preview Card
             if (showLyricsPreviewCard && (lyricsState.lyrics !is Lyrics.Empty || lyricsState.isLoading)) {
                 SpotifyLyricsPreviewCard(
+                    song = song,
+                    coverUrl = coverUrlProvider(song.coverArtId, 400),
                     lyricsState = lyricsState,
                     positionMs = playback.positionMs,
+                    isPlaying = playback.isPlaying,
                     dynamicColors = dynamicColors,
                     onExpand = onOpenLyrics,
                     modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 22.dp),
@@ -855,110 +874,240 @@ private fun EditorialArtworkPlayer(
     }
 }
 
+/**
+ * Living heavily-blurred album cover backdrop (Spicy Lyrics / Apple Music aesthetic).
+ * Produces rich, organic artwork light pockets with slow breathing movement.
+ */
+@Composable
+private fun BlurredArtworkCanvas(
+    coverArtId: String?,
+    coverArtUrl: String?,
+    fallbackColor: Color,
+    isPlaying: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val infinite = rememberInfiniteTransition(label = "blurredArtCanvas")
+    val drift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 22_000, easing = LinearEasing),
+            repeatMode = AnimRepeatMode.Restart,
+        ),
+        label = "artDrift",
+    )
+    val motionEnergy by animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.25f,
+        animationSpec = spring(stiffness = Spring.StiffnessVeryLow),
+        label = "artMotionEnergy",
+    )
+
+    Box(
+        modifier = modifier
+            .background(Color(0xFF0A0A0E)),
+    ) {
+        if (supportsBlur && !coverArtUrl.isNullOrBlank()) {
+            CoverArtwork(
+                coverArtId = coverArtId,
+                coverArtUrl = coverArtUrl,
+                contentDescription = null,
+                shape = RoundedCornerShape(0.dp),
+                sizePx = 400,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val s = 1.65f + 0.12f * sin(drift) * motionEnergy
+                        scaleX = s
+                        scaleY = s
+                        rotationZ = 6f * sin(drift * 0.6f) * motionEnergy
+                        translationX = 36f * sin(drift) * motionEnergy
+                        translationY = 28f * sin(drift * 0.8f + 1.2f) * motionEnergy
+                    }
+                    .blur(64.dp),
+            )
+            // Deep cinematic contrast scrim so white lyrics always pop sharply
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.42f),
+                                Color.Black.copy(alpha = 0.56f),
+                                Color.Black.copy(alpha = 0.72f),
+                            )
+                        )
+                    ),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                lerp(fallbackColor, Color(0xFF1A141E), 0.35f),
+                                Color(0xFF0A0A0E),
+                            )
+                        )
+                    ),
+            )
+        }
+    }
+}
+
+/**
+ * Redesigned Live Lyrics Preview Card matching the full-screen Spicy/Apple Music lyrics aesthetic:
+ * - Blurred artwork backdrop inside rounded card
+ * - Smooth vertical rolling AnimatedContent as active lines advance
+ */
 @Composable
 private fun SpotifyLyricsPreviewCard(
+    song: Song,
+    coverUrl: String?,
     lyricsState: LyricsUiState,
     positionMs: Long,
+    isPlaying: Boolean,
     dynamicColors: DynamicPlayerColors,
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cardBg = lerp(dynamicColors.orbPrimary, Color(0xFF14141A), 0.42f)
-
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .expressiveClickable(pressedScale = 0.98f, onClick = onExpand),
         shape = RoundedCornerShape(24.dp),
-        color = cardBg,
+        color = Color(0xFF14141A),
         border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        Box(modifier = Modifier.fillMaxWidth()) {
+            BlurredArtworkCanvas(
+                coverArtId = song.coverArtId,
+                coverArtUrl = coverUrl,
+                fallbackColor = dynamicColors.orbPrimary,
+                isPlaying = isPlaying,
+                modifier = Modifier.matchParentSize(),
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Текст песни",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = 0.92f),
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.28f),
-                    modifier = Modifier.size(30.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.OpenInFull,
-                            contentDescription = "Развернуть текст",
-                            tint = Color.White,
-                            modifier = Modifier.size(15.dp),
+                    Text(
+                        text = "Текст песни",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White.copy(alpha = 0.16f),
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInFull,
+                                contentDescription = "Развернуть текст",
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                }
+
+                when {
+                    lyricsState.isLoading -> {
+                        Text(
+                            text = "Загружаю текст...",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White.copy(alpha = 0.7f),
                         )
                     }
-                }
-            }
 
-            when {
-                lyricsState.isLoading -> {
-                    Text(
-                        text = "Загружаю текст...",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.7f),
-                    )
-                }
-
-                lyricsState.lyrics is Lyrics.Synced -> {
-                    val lines = lyricsState.lyrics.lines
-                    val activeIdx = remember(positionMs, lines) {
-                        lines.indexOfLast { it.startMs <= positionMs + 150L }.coerceAtLeast(0)
+                    lyricsState.lyrics is Lyrics.Synced -> {
+                        val lines = lyricsState.lyrics.lines
+                        val activeIdx = remember(positionMs, lines) {
+                            lines.indexOfLast { it.startMs <= positionMs + 160L }.coerceAtLeast(0)
+                        }
+                        AnimatedContent(
+                            targetState = activeIdx,
+                            transitionSpec = {
+                                (slideInVertically(
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                    initialOffsetY = { it / 2 },
+                                ) + fadeIn(tween(220))) togetherWith
+                                    (slideOutVertically(
+                                        animationSpec = tween(180),
+                                        targetOffsetY = { -it / 2 },
+                                    ) + fadeOut(tween(160)))
+                            },
+                            label = "previewLyricsRoll",
+                        ) { idx ->
+                            val previewLines = lines.subList(
+                                idx.coerceIn(0, lines.lastIndex),
+                                (idx + 3).coerceAtMost(lines.size),
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                previewLines.forEachIndexed { offset, line ->
+                                    val isCurrent = offset == 0
+                                    Text(
+                                        text = line.text.ifBlank { "• • •" },
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontSize = 20.sp,
+                                            lineHeight = 26.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            shadow = if (isCurrent) {
+                                                Shadow(
+                                                    color = Color.White.copy(alpha = 0.35f),
+                                                    offset = Offset.Zero,
+                                                    blurRadius = 14f,
+                                                )
+                                            } else {
+                                                null
+                                            },
+                                        ),
+                                        color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.48f),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
                     }
-                    val previewLines = lines.subList(
-                        activeIdx.coerceAtLeast(0),
-                        (activeIdx + 3).coerceAtMost(lines.size),
-                    )
-                    previewLines.forEachIndexed { offset, line ->
-                        val isCurrent = offset == 0
+
+                    lyricsState.lyrics is Lyrics.Plain -> {
                         Text(
-                            text = line.text.ifBlank { "• • •" },
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontWeight = if (isCurrent) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            ),
-                            color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.56f),
-                            maxLines = 2,
+                            text = lyricsState.lyrics.text.lines().take(4).joinToString("\n"),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White.copy(alpha = 0.88f),
+                            maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
 
-                lyricsState.lyrics is Lyrics.Plain -> {
-                    Text(
-                        text = lyricsState.lyrics.text.lines().take(4).joinToString("\n"),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.88f),
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    else -> Unit
                 }
-
-                else -> Unit
             }
         }
     }
 }
 
 /**
- * Spicy Lyrics + Apple Music + TuneCloud inspired full-screen karaoke lyrics:
- * - Single sleek top bar (mini cover + title/artist + crisp circular close button)
- * - TRUE seamless alpha edge-fade via BlendMode.DstIn (ZERO hard gradient seams over liquid bg!)
- * - Hardware-accelerated progressive blur on inactive lines (0dp active → 1.1dp near → 2.2dp far)
- * - Animated 3-dot instrumental interlude indicator + inline bottom transport bar
+ * Spicy Lyrics + Apple Music + TuneCloud full-screen karaoke lyrics:
+ * - Constant fontSize (26sp) + left-anchored TransformOrigin(0f, 0.5f) scaling -> ZERO layout jumps or left-edge drift!
+ * - Progressive word-by-word luminous karaoke sweep on the active line + subtle soft bloom glow
+ * - True seamless DstIn alpha fade over the living BlurredArtworkCanvas
+ * - Subtle crisp depth blur on inactive lines (0dp active, 0.7dp ±1, 1.3dp further)
  */
 @Composable
 private fun SpicyKaraokeLyricsScreen(
@@ -1004,7 +1153,7 @@ private fun SpicyKaraokeLyricsScreen(
                 Text(
                     text = song.artist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.72f),
+                    color = Color.White.copy(alpha = 0.76f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1012,7 +1161,7 @@ private fun SpicyKaraokeLyricsScreen(
             Surface(
                 onClick = onCloseLyrics,
                 shape = CircleShape,
-                color = Color.White.copy(alpha = 0.90f),
+                color = Color.White.copy(alpha = 0.92f),
                 contentColor = Color(0xFF0B0B0E),
                 modifier = Modifier.size(34.dp),
             ) {
@@ -1026,7 +1175,7 @@ private fun SpicyKaraokeLyricsScreen(
             }
         }
 
-        // True DstIn alpha-faded lyrics viewport (ZERO hard color seam over liquid ambience!)
+        // True DstIn alpha-faded lyrics viewport (ZERO hard color seam!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1037,7 +1186,7 @@ private fun SpicyKaraokeLyricsScreen(
                     drawRect(
                         brush = Brush.verticalGradient(
                             0.0f to Color.Transparent,
-                            0.09f to Color.Black,
+                            0.08f to Color.Black,
                             0.88f to Color.Black,
                             1.0f to Color.Transparent,
                         ),
@@ -1048,7 +1197,7 @@ private fun SpicyKaraokeLyricsScreen(
             when {
                 lyricsState.isLoading -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ExpressiveLoader(color = dynamicColors.accent)
+                        ExpressiveLoader(color = Color.White)
                     }
                 }
 
@@ -1063,7 +1212,7 @@ private fun SpicyKaraokeLyricsScreen(
                         if (activeIndex >= 0) {
                             listState.animateScrollToItem(
                                 index = (activeIndex - 1).coerceAtLeast(0),
-                                scrollOffset = -40,
+                                scrollOffset = -20,
                             )
                         }
                     }
@@ -1079,11 +1228,11 @@ private fun SpicyKaraokeLyricsScreen(
                         state = listState,
                         contentPadding = PaddingValues(
                             start = 24.dp,
-                            end = 24.dp,
-                            top = 64.dp,
-                            bottom = 110.dp,
+                            end = 28.dp,
+                            top = 56.dp,
+                            bottom = 120.dp,
                         ),
-                        verticalArrangement = Arrangement.spacedBy(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(24.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (inIntroGap) {
@@ -1095,33 +1244,42 @@ private fun SpicyKaraokeLyricsScreen(
                         itemsIndexed(lines, key = { idx, l -> "${l.startMs}_$idx" }) { index, line ->
                             val isActive = index == activeIndex
                             val distance = if (activeIndex >= 0) (index - activeIndex).absoluteValue else 1
+
+                            // Subtle depth blur (keeps text readable and crisp, never smeared soup)
                             val targetBlur = when {
                                 !supportsBlur || isActive -> 0.dp
-                                distance == 1 -> 1.1.dp
-                                distance == 2 -> 1.8.dp
-                                else -> 2.5.dp
+                                distance == 1 -> 0.7.dp
+                                else -> 1.3.dp
                             }
                             val animatedBlur by animateDpAsState(
                                 targetValue = targetBlur,
-                                animationSpec = spring(stiffness = Spring.StiffnessLow),
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 label = "lyricBlur",
                             )
-                            val lineColor by animateColorAsState(
-                                targetValue = when {
-                                    isActive -> Color.White
-                                    index < activeIndex -> Color.White.copy(alpha = 0.34f)
-                                    else -> Color.White.copy(alpha = 0.50f)
-                                },
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                label = "kLineColor",
-                            )
                             val scale by animateFloatAsState(
-                                targetValue = if (isActive) 1.03f else 0.97f,
+                                targetValue = if (isActive) 1.04f else 0.93f,
                                 animationSpec = spring(
                                     dampingRatio = Spring.DampingRatioLowBouncy,
                                     stiffness = Spring.StiffnessMediumLow,
                                 ),
                                 label = "kLineScale",
+                            )
+                            val liftY by animateDpAsState(
+                                targetValue = if (isActive) (-3).dp else 0.dp,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "kLineLift",
+                            )
+                            val baseAlpha by animateFloatAsState(
+                                targetValue = when {
+                                    isActive -> 1f
+                                    index < activeIndex -> 0.32f
+                                    else -> 0.46f
+                                },
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                label = "kLineAlpha",
                             )
 
                             if (line.text.isBlank()) {
@@ -1129,24 +1287,77 @@ private fun SpicyKaraokeLyricsScreen(
                                     InterludeWaitingDots(color = Color.White)
                                 }
                             } else {
+                                // Progressive karaoke word-sweep progress inside the active line
+                                val lineEndMs = lines.getOrNull(index + 1)?.startMs
+                                    ?: playback.durationMs.coerceAtLeast(line.startMs + 3_500L)
+                                val lineDuration = (lineEndMs - line.startMs).coerceAtLeast(600L)
+                                val rawLineProgress = if (isActive) {
+                                    ((playback.positionMs - line.startMs).toFloat() / lineDuration.toFloat())
+                                        .coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                val smoothLineProgress by animateFloatAsState(
+                                    targetValue = rawLineProgress,
+                                    animationSpec = tween(durationMillis = 240, easing = LinearEasing),
+                                    label = "karaokeSweep",
+                                )
+
+                                val styledText = if (isActive) {
+                                    val words = remember(line.text) { line.text.split(" ") }
+                                    val litCount = ((smoothLineProgress * words.size) + 0.65f)
+                                        .toInt()
+                                        .coerceIn(1, words.size)
+                                    buildAnnotatedString {
+                                        words.forEachIndexed { wIdx, word ->
+                                            val isLit = wIdx < litCount
+                                            withStyle(
+                                                SpanStyle(
+                                                    color = if (isLit) Color.White else Color.White.copy(alpha = 0.50f),
+                                                    shadow = if (isLit) {
+                                                        Shadow(
+                                                            color = Color.White.copy(alpha = 0.42f),
+                                                            offset = Offset.Zero,
+                                                            blurRadius = 16f,
+                                                        )
+                                                    } else {
+                                                        null
+                                                    },
+                                                )
+                                            ) {
+                                                append(word)
+                                            }
+                                            if (wIdx < words.lastIndex) append(" ")
+                                        }
+                                    }
+                                } else {
+                                    buildAnnotatedString {
+                                        withStyle(SpanStyle(color = Color.White.copy(alpha = baseAlpha))) {
+                                            append(line.text)
+                                        }
+                                    }
+                                }
+
+                                // Constant 26.sp fontSize + left TransformOrigin = silky 120fps motion with ZERO layout jumps!
                                 Text(
-                                    text = line.text,
+                                    text = styledText,
                                     style = MaterialTheme.typography.headlineMedium.copy(
-                                        fontSize = if (isActive) 28.sp else 23.sp,
-                                        lineHeight = if (isActive) 35.sp else 30.sp,
+                                        fontSize = 26.sp,
+                                        lineHeight = 33.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                     ),
-                                    color = lineColor,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .then(if (animatedBlur > 0.1.dp) Modifier.blur(animatedBlur) else Modifier)
                                         .graphicsLayer {
+                                            transformOrigin = TransformOrigin(0f, 0.5f)
                                             scaleX = scale
                                             scaleY = scale
+                                            translationY = liftY.toPx()
                                         }
-                                        .clip(RoundedCornerShape(12.dp))
+                                        .clip(RoundedCornerShape(10.dp))
                                         .clickable { onSeekToMs(line.startMs) }
-                                        .padding(vertical = 3.dp),
+                                        .padding(vertical = 2.dp),
                                 )
                             }
                         }
@@ -1215,12 +1426,12 @@ private fun SpicyKaraokeLyricsScreen(
                     Text(
                         text = formatDurationMs(playback.positionMs),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = Color.White.copy(alpha = 0.70f),
                     )
                     Text(
                         text = formatDurationMs(playback.durationMs),
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.68f),
+                        color = Color.White.copy(alpha = 0.70f),
                     )
                 }
             }
