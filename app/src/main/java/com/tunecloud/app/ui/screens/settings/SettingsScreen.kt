@@ -258,66 +258,13 @@ fun SettingsScreen(
             }
         }
 
-        // --- DESIGN LAB: Live A/B Style Switcher ---
+        // --- Player & Interface Customization (Locked in: Editorial, Clean List, Floating Pill) ---
         item {
             SettingsCard(
-                title = "Design Lab · Переключатели дизайна",
-                subtitle = "Меняй стили в реальном времени и тестируй прямо на устройстве",
+                title = "Плеер и интерфейс",
                 icon = Icons.Rounded.AutoAwesome,
             ) {
-                // 1. Now Playing layout
-                DesignSectionLabel("Экран Now Playing")
-                Spacer(Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NowPlayingStyle.entries.forEach { style ->
-                        val selected = s.nowPlayingStyle == style
-                        Surface(
-                            onClick = { viewModel.setNowPlayingStyle(style) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            border = BorderStroke(
-                                0.9.dp,
-                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-                                else LocalHairlineBorder.current,
-                            ),
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = style.label,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        ),
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = style.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                RadioButton(
-                                    selected = selected,
-                                    onClick = { viewModel.setNowPlayingStyle(style) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // 2. Seekbar style
-                DesignSectionLabel("Сикбар плеера")
+                DesignSectionLabel("Стиль сикбара")
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -334,26 +281,7 @@ fun SettingsScreen(
 
                 Spacer(Modifier.height(14.dp))
 
-                // 3. Track row style
-                DesignSectionLabel("Списки треков (Альбомы / Поиск / Треки)")
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TrackRowStyle.entries.forEach { style ->
-                        DesignChoicePill(
-                            label = style.label,
-                            selected = s.trackRowStyle == style,
-                            onClick = { viewModel.setTrackRowStyle(style) },
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                // 4. Font family
-                DesignSectionLabel("Шрифт (полная кириллица)")
+                DesignSectionLabel("Шрифт")
                 Spacer(Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -368,24 +296,6 @@ fun SettingsScreen(
                     }
                 }
 
-                Spacer(Modifier.height(14.dp))
-
-                // 5. Bottom nav bar style
-                DesignSectionLabel("Нижняя навигация")
-                Spacer(Modifier.height(6.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    NavBarStyle.entries.forEach { nav ->
-                        DesignChoicePill(
-                            label = nav.label,
-                            selected = s.navBarStyle == nav,
-                            onClick = { viewModel.setNavBarStyle(nav) },
-                        )
-                    }
-                }
-
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 12.dp),
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -393,14 +303,14 @@ fun SettingsScreen(
 
                 DesignSwitchRow(
                     title = "Живой Ambient-фон (орбы от обложки)",
-                    subtitle = "Медленное свечение в Now Playing как Kawarp в TuneCloud",
+                    subtitle = "Медленное свечение в плеере и караоке-текстах",
                     checked = s.liquidAmbienceEnabled,
                     onCheckedChange = viewModel::setLiquidAmbienceEnabled,
                 )
                 Spacer(Modifier.height(8.dp))
                 DesignSwitchRow(
                     title = "Карточка превью текста под плеером",
-                    subtitle = "Живая карточка синхро-текста в стиле Spotify",
+                    subtitle = "Живая карточка синхро-текста при скролле вниз",
                     checked = s.showLyricsPreviewCard,
                     onCheckedChange = viewModel::setShowLyricsPreviewCard,
                 )

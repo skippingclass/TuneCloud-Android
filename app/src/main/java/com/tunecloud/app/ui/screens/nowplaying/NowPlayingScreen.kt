@@ -1,5 +1,6 @@
 package com.tunecloud.app.ui.screens.nowplaying
 
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -27,6 +28,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -35,6 +37,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -88,10 +91,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -107,7 +114,7 @@ import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tunecloud.app.domain.model.Lyrics
-import com.tunecloud.app.domain.model.NowPlayingStyle
+import com.tunecloud.app.domain.model.SeekBarStyle
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.player.PlaybackUiState
 import com.tunecloud.app.player.RepeatMode
@@ -183,7 +190,7 @@ fun NowPlayingScreen(
     val pagerState = rememberPagerState(initialPage = safeIndex, pageCount = { queue.size })
     var lastProgrammaticPage by remember { mutableIntStateOf(safeIndex) }
 
-    // Keep pager smoothly in sync without fighting rapid Next/Prev spam!
+    // Keep pager smoothly in sync without fighting rapid Next/Prev spam
     LaunchedEffect(safeIndex, queue.size) {
         if (pagerState.currentPage != safeIndex && safeIndex in 0 until pagerState.pageCount) {
             lastProgrammaticPage = safeIndex
@@ -257,7 +264,7 @@ fun NowPlayingScreen(
                     }
                 },
         ) {
-            // Background: living multi-orb ambient OR sleek static gradient
+            // Living multi-orb artwork ambient background (or calm vertical gradient)
             if (design.liquidAmbienceEnabled) {
                 LiquidAmbientBackground(
                     colors = dynamicColors,
@@ -280,194 +287,76 @@ fun NowPlayingScreen(
                 )
             }
 
-            // Full-bleed background artwork layer when FULL_BLEED style + ARTWORK mode
-            if (mode == NowPlayingMode.ARTWORK && design.nowPlayingStyle == NowPlayingStyle.FULL_BLEED) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.92f),
-                ) {
-                    CoverArtwork(
-                        coverArtId = song.coverArtId,
-                        coverArtUrl = viewModel.coverUrl(song.coverArtId, 1000),
-                        contentDescription = song.title,
-                        shape = RoundedCornerShape(0.dp),
-                        sizePx = 1000,
-                        fallback = ArtworkFallback.SONG,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .sharedElement(
-                                sharedContentState = rememberSharedContentState(key = "player_artwork_${song.id}"),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                            ),
-                    )
-                    // Silky top vignette for status bar readability
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(110.dp)
-                            .align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent)
-                                )
-                            ),
-                    )
-                    // Silky bottom blend into ambient canvas
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(190.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color.Transparent,
-                                        dynamicColors.backgroundBottom.copy(alpha = 0.86f),
-                                        dynamicColors.backgroundBottom,
-                                    )
-                                )
-                            ),
-                    )
-                }
-            }
-
-            Column(
+            // Full-screen smooth morph between Editorial Artwork Player and Spicy/TuneCloud Karaoke Lyrics
+            AnimatedContent(
+                targetState = mode,
+                transitionSpec = {
+                    (fadeIn(tween(260)) + scaleIn(initialScale = 0.97f)) togetherWith
+                        (fadeOut(tween(180)) + scaleOut(targetScale = 0.97f))
+                },
+                label = "nowPlayingModeSwitch",
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding(),
-            ) {
-                // Clean Top Bar (Spotify / TuneCloud Mobile style — no cluttered top pill)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    IconButton(
-                        onClick = {
-                            if (mode == NowPlayingMode.LYRICS) {
-                                mode = NowPlayingMode.ARTWORK
-                            } else {
-                                onCollapse()
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = if (mode == NowPlayingMode.LYRICS) "К обложке" else "Свернуть",
-                            tint = dynamicColors.onSurface,
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
-
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 8.dp)
-                            .clickable(enabled = mode == NowPlayingMode.ARTWORK && !song.albumId.isNullOrBlank()) {
-                                song.albumId?.let {
-                                    onCollapse()
-                                    onOpenAlbum(it)
-                                }
+            ) { currentMode ->
+                when (currentMode) {
+                    NowPlayingMode.ARTWORK -> {
+                        EditorialArtworkPlayer(
+                            showLyricsPreviewCard = design.showLyricsPreviewCard,
+                            seekBarStyle = design.seekBarStyle,
+                            song = song,
+                            queue = queue,
+                            safeIndex = safeIndex,
+                            pagerState = pagerState,
+                            playback = playback,
+                            progress = progress,
+                            lyricsState = lyricsState,
+                            dynamicColors = dynamicColors,
+                            coverUrlProvider = { id, sz -> viewModel.coverUrl(id, sz) },
+                            sharedTransitionScope = sharedTransitionScope,
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            onCollapse = onCollapse,
+                            onAddToPlaylist = { showAddToPlaylist = true },
+                            onSeekFraction = { frac ->
+                                viewModel.playerController.seekTo((frac * playback.durationMs).toLong())
                             },
-                    ) {
-                        Text(
-                            text = if (mode == NowPlayingMode.LYRICS) "ТЕКСТ ПЕСНИ" else "СЕЙЧАС ИГРАЕТ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = dynamicColors.onSurfaceVariant.copy(alpha = 0.8f),
-                        )
-                        if (mode == NowPlayingMode.ARTWORK && song.album.isNotBlank()) {
-                            Text(
-                                text = song.album,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = dynamicColors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-
-                    IconButton(onClick = { showAddToPlaylist = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                            contentDescription = "В плейлист",
-                            tint = dynamicColors.onSurface,
+                            onToggleStar = { viewModel.playerController.toggleCurrentSongStar() },
+                            onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                            onSkipPrevious = { viewModel.playerController.skipPrevious() },
+                            onSkipNext = { viewModel.playerController.skipNext() },
+                            onToggleShuffle = { viewModel.playerController.toggleShuffle() },
+                            onCycleRepeat = { viewModel.playerController.cycleRepeatMode() },
+                            onOpenLyrics = { mode = NowPlayingMode.LYRICS },
+                            onOpenQueue = { activeSheet = ActiveNowPlayingSheet.QUEUE },
+                            onOpenSleepTimer = { activeSheet = ActiveNowPlayingSheet.SLEEP_TIMER },
+                            onOpenAlbum = { id ->
+                                onCollapse()
+                                onOpenAlbum(id)
+                            },
+                            onOpenArtist = { id ->
+                                onCollapse()
+                                onOpenArtist(id)
+                            },
                         )
                     }
-                }
 
-                // Smooth morph between Artwork Player and Full-Screen TuneCloud+Spotify Karaoke Lyrics!
-                AnimatedContent(
-                    targetState = mode,
-                    transitionSpec = {
-                        (fadeIn(tween(260)) + scaleIn(initialScale = 0.96f)) togetherWith
-                            (fadeOut(tween(180)) + scaleOut(targetScale = 0.97f))
-                    },
-                    label = "nowPlayingModeSwitch",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) { currentMode ->
-                    when (currentMode) {
-                        NowPlayingMode.ARTWORK -> {
-                            ArtworkPlayerBody(
-                                style = design.nowPlayingStyle,
-                                showLyricsPreviewCard = design.showLyricsPreviewCard,
-                                seekBarStyle = design.seekBarStyle,
-                                song = song,
-                                queue = queue,
-                                safeIndex = safeIndex,
-                                pagerState = pagerState,
-                                playback = playback,
-                                progress = progress,
-                                lyricsState = lyricsState,
-                                dynamicColors = dynamicColors,
-                                coverUrlProvider = { id, sz -> viewModel.coverUrl(id, sz) },
-                                sharedTransitionScope = sharedTransitionScope,
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                onSeekFraction = { frac ->
-                                    viewModel.playerController.seekTo((frac * playback.durationMs).toLong())
-                                },
-                                onToggleStar = { viewModel.playerController.toggleCurrentSongStar() },
-                                onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
-                                onSkipPrevious = { viewModel.playerController.skipPrevious() },
-                                onSkipNext = { viewModel.playerController.skipNext() },
-                                onToggleShuffle = { viewModel.playerController.toggleShuffle() },
-                                onCycleRepeat = { viewModel.playerController.cycleRepeatMode() },
-                                onOpenLyrics = { mode = NowPlayingMode.LYRICS },
-                                onOpenQueue = { activeSheet = ActiveNowPlayingSheet.QUEUE },
-                                onOpenSleepTimer = { activeSheet = ActiveNowPlayingSheet.SLEEP_TIMER },
-                                onOpenAlbum = { id ->
-                                    onCollapse()
-                                    onOpenAlbum(id)
-                                },
-                                onOpenArtist = { id ->
-                                    onCollapse()
-                                    onOpenArtist(id)
-                                },
-                            )
-                        }
-
-                        NowPlayingMode.LYRICS -> {
-                            FullScreenKaraokeLyricsBody(
-                                song = song,
-                                coverUrl = viewModel.coverUrl(song.coverArtId, 200),
-                                lyricsState = lyricsState,
-                                playback = playback,
-                                progress = progress,
-                                dynamicColors = dynamicColors,
-                                onSeekToMs = { viewModel.playerController.seekTo(it) },
-                                onSeekFraction = { frac ->
-                                    viewModel.playerController.seekTo((frac * playback.durationMs).toLong())
-                                },
-                                onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
-                                onOpenQueue = { activeSheet = ActiveNowPlayingSheet.QUEUE },
-                            )
-                        }
+                    NowPlayingMode.LYRICS -> {
+                        SpicyKaraokeLyricsScreen(
+                            song = song,
+                            coverUrl = viewModel.coverUrl(song.coverArtId, 200),
+                            lyricsState = lyricsState,
+                            playback = playback,
+                            progress = progress,
+                            dynamicColors = dynamicColors,
+                            onCloseLyrics = { mode = NowPlayingMode.ARTWORK },
+                            onSeekToMs = { viewModel.playerController.seekTo(it) },
+                            onSeekFraction = { frac ->
+                                viewModel.playerController.seekTo((frac * playback.durationMs).toLong())
+                            },
+                            onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+                            onOpenQueue = { activeSheet = ActiveNowPlayingSheet.QUEUE },
+                        )
                     }
                 }
             }
@@ -541,10 +430,9 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun ArtworkPlayerBody(
-    style: NowPlayingStyle,
+private fun EditorialArtworkPlayer(
     showLyricsPreviewCard: Boolean,
-    seekBarStyle: com.tunecloud.app.domain.model.SeekBarStyle,
+    seekBarStyle: SeekBarStyle,
     song: Song,
     queue: List<Song>,
     safeIndex: Int,
@@ -556,6 +444,8 @@ private fun ArtworkPlayerBody(
     coverUrlProvider: (String?, Int) -> String?,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
+    onCollapse: () -> Unit,
+    onAddToPlaylist: () -> Unit,
     onSeekFraction: (Float) -> Unit,
     onToggleStar: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -571,365 +461,400 @@ private fun ArtworkPlayerBody(
 ) {
     val scrollState = rememberScrollState()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(bottom = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        // Oversized Artwork Hero (for EDITORIAL & NAMIDA_DECK; FULL_BLEED uses top space over background art)
-        if (style == NowPlayingStyle.FULL_BLEED) {
-            Spacer(Modifier.height(270.dp))
-        } else {
-            Spacer(Modifier.height(6.dp))
-            val horizontalPad = if (style == NowPlayingStyle.EDITORIAL) 14.dp else 22.dp
-            val artCorner = if (style == NowPlayingStyle.EDITORIAL) 22.dp else 24.dp
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportHeight = maxHeight
 
-            with(sharedTransitionScope) {
-                HorizontalPager(
-                    state = pagerState,
-                    contentPadding = PaddingValues(horizontal = horizontalPad),
-                    pageSpacing = 14.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { page ->
-                    val pageSong = queue[page]
-                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
-                    val pagerScale by animateFloatAsState(
-                        targetValue = 1f - 0.07f * pageOffset.coerceIn(0f, 1f),
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "pagerScale",
-                    )
-                    val playingScale by animateFloatAsState(
-                        targetValue = if (playback.isPlaying) 1f else 0.94f,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow,
-                        ),
-                        label = "playingArtScale",
-                    )
-
-                    val artModifier = if (page == safeIndex) {
-                        Modifier
-                            .fillMaxSize()
-                            .sharedElement(
-                                sharedContentState = rememberSharedContentState(key = "player_artwork_${pageSong.id}"),
-                                animatedVisibilityScope = animatedVisibilityScope,
-                                boundsTransform = { _, _ ->
-                                    spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    )
-                                },
-                            )
-                    } else {
-                        Modifier.fillMaxSize()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState),
+        ) {
+            // Full-viewport primary player block — balanced vertical distribution, ZERO dead void at bottom!
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = viewportHeight)
+                    .padding(bottom = 14.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // 1. Clean Top Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    IconButton(onClick = onCollapse) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Свернуть",
+                            tint = dynamicColors.onSurface,
+                            modifier = Modifier.size(30.dp),
+                        )
                     }
 
-                    // Strict 1:1 square artwork inside page (never stretched by contentPadding!)
-                    Box(
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .graphicsLayer {
-                                val total = pagerScale * playingScale
-                                scaleX = total
-                                scaleY = total
-                                alpha = 1f - 0.30f * pageOffset.coerceIn(0f, 1f)
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                            .clickable(enabled = !song.albumId.isNullOrBlank()) {
+                                song.albumId?.let(onOpenAlbum)
                             },
-                        contentAlignment = Alignment.Center,
                     ) {
-                        CoverArtwork(
-                            coverArtId = pageSong.coverArtId,
-                            coverArtUrl = coverUrlProvider(pageSong.coverArtId, 1000),
-                            contentDescription = pageSong.title,
-                            shape = RoundedCornerShape(artCorner),
-                            sizePx = 1000,
-                            fallback = ArtworkFallback.SONG,
-                            modifier = artModifier.shadow(28.dp, RoundedCornerShape(artCorner)),
+                        Text(
+                            text = "СЕЙЧАС ИГРАЕТ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = dynamicColors.onSurfaceVariant.copy(alpha = 0.78f),
+                        )
+                        if (song.album.isNotBlank()) {
+                            Text(
+                                text = song.album,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = dynamicColors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    IconButton(onClick = onAddToPlaylist) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                            contentDescription = "В плейлист",
+                            tint = dynamicColors.onSurface,
                         )
                     }
                 }
-            }
-            Spacer(Modifier.height(if (style == NowPlayingStyle.EDITORIAL) 22.dp else 18.dp))
-        }
 
-        // Controls block: Open editorial layout vs Namida elevated control card
-        val controlsContent: @Composable () -> Unit = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                // Title, Artist, Album & Heart Burst
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        with(sharedTransitionScope) {
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontSize = if (style == NowPlayingStyle.EDITORIAL) 25.sp else 23.sp,
-                                ),
-                                color = dynamicColors.onSurface,
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .sharedBounds(
-                                        sharedContentState = rememberSharedContentState(key = "player_title_${song.id}"),
-                                        animatedVisibilityScope = animatedVisibilityScope,
-                                    )
-                                    .basicMarquee(),
+                // 2. Oversized 1:1 Square Swipeable Artwork
+                with(sharedTransitionScope) {
+                    HorizontalPager(
+                        state = pagerState,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        pageSpacing = 14.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { page ->
+                        val pageSong = queue[page]
+                        val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
+                        val pagerScale by animateFloatAsState(
+                            targetValue = 1f - 0.07f * pageOffset.coerceIn(0f, 1f),
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "pagerScale",
+                        )
+                        val playingScale by animateFloatAsState(
+                            targetValue = if (playback.isPlaying) 1f else 0.94f,
+                            animationSpec = spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessLow,
+                            ),
+                            label = "playingArtScale",
+                        )
+
+                        val artModifier = if (page == safeIndex) {
+                            Modifier
+                                .fillMaxSize()
+                                .sharedElement(
+                                    sharedContentState = rememberSharedContentState(key = "player_artwork_${pageSong.id}"),
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                    boundsTransform = { _, _ ->
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        )
+                                    },
+                                )
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .graphicsLayer {
+                                    val total = pagerScale * playingScale
+                                    scaleX = total
+                                    scaleY = total
+                                    alpha = 1f - 0.30f * pageOffset.coerceIn(0f, 1f)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CoverArtwork(
+                                coverArtId = pageSong.coverArtId,
+                                coverArtUrl = coverUrlProvider(pageSong.coverArtId, 1000),
+                                contentDescription = pageSong.title,
+                                shape = RoundedCornerShape(22.dp),
+                                sizePx = 1000,
+                                fallback = ArtworkFallback.SONG,
+                                modifier = artModifier.shadow(28.dp, RoundedCornerShape(22.dp)),
                             )
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    }
+                }
+
+                // 3. Editorial Title, Seekbar & Transport Controls
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            Text(
-                                text = song.artist,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = dynamicColors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable(enabled = !song.artistId.isNullOrBlank()) {
-                                    song.artistId?.let(onOpenArtist)
-                                },
-                            )
-                            if (song.album.isNotBlank()) {
+                            with(sharedTransitionScope) {
                                 Text(
-                                    text = "· ${song.album}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = dynamicColors.onSurfaceVariant.copy(alpha = 0.72f),
+                                    text = song.title,
+                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp),
+                                    color = dynamicColors.onSurface,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .sharedBounds(
+                                            sharedContentState = rememberSharedContentState(key = "player_title_${song.id}"),
+                                            animatedVisibilityScope = animatedVisibilityScope,
+                                        )
+                                        .basicMarquee(),
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = song.artist,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = dynamicColors.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable(enabled = !song.albumId.isNullOrBlank()) {
-                                        song.albumId?.let(onOpenAlbum)
+                                    modifier = Modifier.clickable(enabled = !song.artistId.isNullOrBlank()) {
+                                        song.artistId?.let(onOpenArtist)
                                     },
+                                )
+                                if (song.album.isNotBlank()) {
+                                    Text(
+                                        text = "· ${song.album}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = dynamicColors.onSurfaceVariant.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.clickable(enabled = !song.albumId.isNullOrBlank()) {
+                                            song.albumId?.let(onOpenAlbum)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        HeartBurstButton(
+                            starred = song.starred,
+                            onToggle = onToggleStar,
+                            activeColor = dynamicColors.accent,
+                            inactiveColor = dynamicColors.onSurfaceVariant,
+                            iconSize = 27.dp,
+                        )
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    PlayerSeekBar(
+                        style = seekBarStyle,
+                        songSeed = song.id,
+                        progress = progress,
+                        isPlaying = playback.isPlaying,
+                        activeColor = dynamicColors.accent,
+                        trackColor = Color.White.copy(alpha = 0.18f),
+                        onSeek = onSeekFraction,
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = formatDurationMs(playback.positionMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = dynamicColors.onSurfaceVariant,
+                        )
+                        Text(
+                            text = formatDurationMs(playback.durationMs),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = dynamicColors.onSurfaceVariant,
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        IconButton(onClick = onToggleShuffle) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shuffle,
+                                contentDescription = "Перемешать",
+                                tint = if (playback.shuffleEnabled) dynamicColors.accent else dynamicColors.onSurfaceVariant,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onSkipPrevious,
+                            modifier = Modifier.size(50.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipPrevious,
+                                contentDescription = "Предыдущий",
+                                tint = dynamicColors.onSurface,
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+
+                        MorphingPlayPauseButton(
+                            isPlaying = playback.isPlaying,
+                            isBuffering = playback.isBuffering,
+                            onClick = onTogglePlayPause,
+                            size = 72.dp,
+                            containerColor = dynamicColors.accent,
+                            contentColor = dynamicColors.onAccent,
+                            showGlowAura = true,
+                        )
+
+                        IconButton(
+                            onClick = onSkipNext,
+                            modifier = Modifier.size(50.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = "Следующий",
+                                tint = dynamicColors.onSurface,
+                                modifier = Modifier.size(36.dp),
+                            )
+                        }
+
+                        IconButton(onClick = onCycleRepeat) {
+                            val icon = if (playback.repeatMode == RepeatMode.ONE) {
+                                Icons.Rounded.RepeatOne
+                            } else {
+                                Icons.Rounded.Repeat
+                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = "Повтор",
+                                tint = if (playback.repeatMode != RepeatMode.OFF) {
+                                    dynamicColors.accent
+                                } else {
+                                    dynamicColors.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // 4. Bottom Utility Row anchored cleanly near bottom edge
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        AudioQualityPill(
+                            quality = song.audioQuality,
+                            streamQuality = playback.activeStreamQuality,
+                            accentColor = dynamicColors.accent,
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onOpenLyrics,
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lyrics,
+                                contentDescription = "Текст песни",
+                                tint = if (lyricsState.lyrics !is Lyrics.Empty) {
+                                    dynamicColors.accent
+                                } else {
+                                    dynamicColors.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenSleepTimer,
+                            modifier = Modifier.size(38.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Bedtime,
+                                contentDescription = "Таймер сна",
+                                tint = if (playback.sleepTimerRemainingMs != null) {
+                                    dynamicColors.accent
+                                } else {
+                                    dynamicColors.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                        Surface(
+                            onClick = onOpenQueue,
+                            shape = RoundedCornerShape(50),
+                            color = Color.White.copy(alpha = 0.08f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = "Очередь",
+                                    tint = dynamicColors.onSurface,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = "${safeIndex + 1}/${queue.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = dynamicColors.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
                     }
-
-                    HeartBurstButton(
-                        starred = song.starred,
-                        onToggle = onToggleStar,
-                        activeColor = dynamicColors.accent,
-                        inactiveColor = dynamicColors.onSurfaceVariant,
-                        iconSize = 27.dp,
-                    )
                 }
+            }
 
-                Spacer(Modifier.height(14.dp))
-
-                // Design Lab switchable SeekBar (Wavy M3E / Waveform Namida / Slim Spotify)
-                PlayerSeekBar(
-                    style = seekBarStyle,
-                    songSeed = song.id,
-                    progress = progress,
-                    isPlaying = playback.isPlaying,
-                    activeColor = dynamicColors.accent,
-                    trackColor = Color.White.copy(alpha = 0.18f),
-                    onSeek = onSeekFraction,
+            // Scrollable below the fold: Spotify-inspired Live Lyrics Preview Card
+            if (showLyricsPreviewCard && (lyricsState.lyrics !is Lyrics.Empty || lyricsState.isLoading)) {
+                SpotifyLyricsPreviewCard(
+                    lyricsState = lyricsState,
+                    positionMs = playback.positionMs,
+                    dynamicColors = dynamicColors,
+                    onExpand = onOpenLyrics,
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 22.dp),
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = formatDurationMs(playback.positionMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = dynamicColors.onSurfaceVariant,
-                    )
-                    Text(
-                        text = formatDurationMs(playback.durationMs),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = dynamicColors.onSurfaceVariant,
-                    )
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // Transport Controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    IconButton(onClick = onToggleShuffle) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shuffle,
-                            contentDescription = "Перемешать",
-                            tint = if (playback.shuffleEnabled) dynamicColors.accent else dynamicColors.onSurfaceVariant,
-                        )
-                    }
-
-                    IconButton(
-                        onClick = onSkipPrevious,
-                        modifier = Modifier.size(50.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = "Предыдущий",
-                            tint = dynamicColors.onSurface,
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-
-                    MorphingPlayPauseButton(
-                        isPlaying = playback.isPlaying,
-                        isBuffering = playback.isBuffering,
-                        onClick = onTogglePlayPause,
-                        size = 70.dp,
-                        containerColor = dynamicColors.accent,
-                        contentColor = dynamicColors.onAccent,
-                        showGlowAura = true,
-                    )
-
-                    IconButton(
-                        onClick = onSkipNext,
-                        modifier = Modifier.size(50.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = "Следующий",
-                            tint = dynamicColors.onSurface,
-                            modifier = Modifier.size(36.dp),
-                        )
-                    }
-
-                    IconButton(onClick = onCycleRepeat) {
-                        val icon = if (playback.repeatMode == RepeatMode.ONE) {
-                            Icons.Rounded.RepeatOne
-                        } else {
-                            Icons.Rounded.Repeat
-                        }
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = "Повтор",
-                            tint = if (playback.repeatMode != RepeatMode.OFF) {
-                                dynamicColors.accent
-                            } else {
-                                dynamicColors.onSurfaceVariant
-                            },
-                        )
-                    }
-                }
             }
-        }
-
-        if (style == NowPlayingStyle.NAMIDA_DECK) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = dynamicColors.controlCardSurface,
-                border = BorderStroke(0.8.dp, dynamicColors.hairlineBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-            ) {
-                Box(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
-                    controlsContent()
-                }
-            }
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp),
-            ) {
-                controlsContent()
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // Clean bottom metadata & utilities row (Audio Quality + Sleep Timer + Queue)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            AudioQualityPill(
-                quality = song.audioQuality,
-                streamQuality = playback.activeStreamQuality,
-                accentColor = dynamicColors.accent,
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onOpenLyrics) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lyrics,
-                        contentDescription = "Текст песни",
-                        tint = if (lyricsState.lyrics !is Lyrics.Empty) {
-                            dynamicColors.accent
-                        } else {
-                            dynamicColors.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                IconButton(onClick = onOpenSleepTimer) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bedtime,
-                        contentDescription = "Таймер сна",
-                        tint = if (playback.sleepTimerRemainingMs != null) {
-                            dynamicColors.accent
-                        } else {
-                            dynamicColors.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(21.dp),
-                    )
-                }
-                Surface(
-                    onClick = onOpenQueue,
-                    shape = RoundedCornerShape(50),
-                    color = Color.White.copy(alpha = 0.08f),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "Очередь",
-                            tint = dynamicColors.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "${safeIndex + 1}/${queue.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = dynamicColors.onSurface,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Spotify-inspired Live Lyrics Preview Card right below the player!
-        if (showLyricsPreviewCard && (lyricsState.lyrics !is Lyrics.Empty || lyricsState.isLoading)) {
-            Spacer(Modifier.height(18.dp))
-            SpotifyLyricsPreviewCard(
-                lyricsState = lyricsState,
-                positionMs = playback.positionMs,
-                dynamicColors = dynamicColors,
-                onExpand = onOpenLyrics,
-                modifier = Modifier.padding(horizontal = 18.dp),
-            )
         }
     }
 }
 
-/**
- * Spotify-inspired colorful live lyrics preview card right under Now Playing.
- * Shows live active + upcoming lines and opens full-screen TuneCloud karaoke mode on tap.
- */
 @Composable
 private fun SpotifyLyricsPreviewCard(
     lyricsState: LyricsUiState,
@@ -938,7 +863,7 @@ private fun SpotifyLyricsPreviewCard(
     onExpand: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val cardBg = lerp(dynamicColors.orbPrimary, Color(0xFF14141A), 0.45f)
+    val cardBg = lerp(dynamicColors.orbPrimary, Color(0xFF14141A), 0.42f)
 
     Surface(
         modifier = modifier
@@ -1029,31 +954,34 @@ private fun SpotifyLyricsPreviewCard(
 }
 
 /**
- * Full-screen TuneCloud + Spotify karaoke lyrics experience:
- * - Compact sticky header with cover + title + artist
- * - Huge Google Sans left-aligned lines with active bloom & spring scale
- * - TuneCloud animated 3-dot instrumental interlude waiting indicator
- * - Top/bottom smooth fade masks + inline bottom transport bar
+ * Spicy Lyrics + Apple Music + TuneCloud inspired full-screen karaoke lyrics:
+ * - Single sleek top bar (mini cover + title/artist + crisp circular close button)
+ * - TRUE seamless alpha edge-fade via BlendMode.DstIn (ZERO hard gradient seams over liquid bg!)
+ * - Hardware-accelerated progressive blur on inactive lines (0dp active → 1.1dp near → 2.2dp far)
+ * - Animated 3-dot instrumental interlude indicator + inline bottom transport bar
  */
 @Composable
-private fun FullScreenKaraokeLyricsBody(
+private fun SpicyKaraokeLyricsScreen(
     song: Song,
     coverUrl: String?,
     lyricsState: LyricsUiState,
     playback: PlaybackUiState,
     progress: Float,
     dynamicColors: DynamicPlayerColors,
+    onCloseLyrics: () -> Unit,
     onSeekToMs: (Long) -> Unit,
     onSeekFraction: (Float) -> Unit,
     onTogglePlayPause: () -> Unit,
     onOpenQueue: () -> Unit,
 ) {
+    val supportsBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     Column(modifier = Modifier.fillMaxSize()) {
-        // Compact track context row
+        // Single sleek Spicy-Lyrics-style header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 6.dp),
+                .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -1062,39 +990,60 @@ private fun FullScreenKaraokeLyricsBody(
                 coverArtUrl = coverUrl,
                 contentDescription = song.title,
                 shape = RoundedCornerShape(10.dp),
-                sizePx = 160,
-                modifier = Modifier.size(42.dp),
+                sizePx = 180,
+                modifier = Modifier.size(44.dp),
             )
             Column(Modifier.weight(1f)) {
                 Text(
                     text = song.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = dynamicColors.onSurface,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = song.artist,
                     style = MaterialTheme.typography.bodySmall,
-                    color = dynamicColors.onSurfaceVariant,
+                    color = Color.White.copy(alpha = 0.72f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onOpenQueue) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Очередь",
-                    tint = dynamicColors.onSurfaceVariant,
-                )
+            Surface(
+                onClick = onCloseLyrics,
+                shape = CircleShape,
+                color = Color.White.copy(alpha = 0.90f),
+                contentColor = Color(0xFF0B0B0E),
+                modifier = Modifier.size(34.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Закрыть текст",
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
             }
         }
 
-        // Main lyrics viewport with soft edge fades
+        // True DstIn alpha-faded lyrics viewport (ZERO hard color seam over liquid ambience!)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f),
+                .weight(1f)
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.09f to Color.Black,
+                            0.88f to Color.Black,
+                            1.0f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
         ) {
             when {
                 lyricsState.isLoading -> {
@@ -1113,12 +1062,12 @@ private fun FullScreenKaraokeLyricsBody(
                     LaunchedEffect(activeIndex) {
                         if (activeIndex >= 0) {
                             listState.animateScrollToItem(
-                                index = (activeIndex - 2).coerceAtLeast(0),
+                                index = (activeIndex - 1).coerceAtLeast(0),
+                                scrollOffset = -40,
                             )
                         }
                     }
 
-                    // Show TuneCloud interlude waiting dots if before first line or gap > 4s
                     val nextLine = lines.getOrNull(activeIndex + 1)
                     val prevLine = lines.getOrNull(activeIndex)
                     val inIntroGap = activeIndex < 0 && (lines.firstOrNull()?.startMs ?: 0L) > 3_500L
@@ -1131,31 +1080,43 @@ private fun FullScreenKaraokeLyricsBody(
                         contentPadding = PaddingValues(
                             start = 24.dp,
                             end = 24.dp,
-                            top = 56.dp,
-                            bottom = 96.dp,
+                            top = 64.dp,
+                            bottom = 110.dp,
                         ),
                         verticalArrangement = Arrangement.spacedBy(22.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         if (inIntroGap) {
                             item(key = "intro_dots") {
-                                InterludeWaitingDots(color = dynamicColors.accent)
+                                InterludeWaitingDots(color = Color.White)
                             }
                         }
 
                         itemsIndexed(lines, key = { idx, l -> "${l.startMs}_$idx" }) { index, line ->
                             val isActive = index == activeIndex
+                            val distance = if (activeIndex >= 0) (index - activeIndex).absoluteValue else 1
+                            val targetBlur = when {
+                                !supportsBlur || isActive -> 0.dp
+                                distance == 1 -> 1.1.dp
+                                distance == 2 -> 1.8.dp
+                                else -> 2.5.dp
+                            }
+                            val animatedBlur by animateDpAsState(
+                                targetValue = targetBlur,
+                                animationSpec = spring(stiffness = Spring.StiffnessLow),
+                                label = "lyricBlur",
+                            )
                             val lineColor by animateColorAsState(
                                 targetValue = when {
                                     isActive -> Color.White
-                                    index < activeIndex -> Color.White.copy(alpha = 0.28f)
-                                    else -> Color.White.copy(alpha = 0.44f)
+                                    index < activeIndex -> Color.White.copy(alpha = 0.34f)
+                                    else -> Color.White.copy(alpha = 0.50f)
                                 },
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                 label = "kLineColor",
                             )
                             val scale by animateFloatAsState(
-                                targetValue = if (isActive) 1.04f else 0.96f,
+                                targetValue = if (isActive) 1.03f else 0.97f,
                                 animationSpec = spring(
                                     dampingRatio = Spring.DampingRatioLowBouncy,
                                     stiffness = Spring.StiffnessMediumLow,
@@ -1165,19 +1126,20 @@ private fun FullScreenKaraokeLyricsBody(
 
                             if (line.text.isBlank()) {
                                 if (isActive && inMidGap) {
-                                    InterludeWaitingDots(color = dynamicColors.accent)
+                                    InterludeWaitingDots(color = Color.White)
                                 }
                             } else {
                                 Text(
                                     text = line.text,
                                     style = MaterialTheme.typography.headlineMedium.copy(
                                         fontSize = if (isActive) 28.sp else 23.sp,
-                                        lineHeight = if (isActive) 36.sp else 31.sp,
-                                        fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                                        lineHeight = if (isActive) 35.sp else 30.sp,
+                                        fontWeight = FontWeight.ExtraBold,
                                     ),
                                     color = lineColor,
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .then(if (animatedBlur > 0.1.dp) Modifier.blur(animatedBlur) else Modifier)
                                         .graphicsLayer {
                                             scaleX = scale
                                             scaleY = scale
@@ -1189,30 +1151,6 @@ private fun FullScreenKaraokeLyricsBody(
                             }
                         }
                     }
-
-                    // Top & bottom atmospheric edge fades
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .align(Alignment.TopCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(dynamicColors.backgroundTop.copy(alpha = 0.9f), Color.Transparent)
-                                )
-                            ),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(74.dp)
-                            .align(Alignment.BottomCenter)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, dynamicColors.backgroundBottom.copy(alpha = 0.95f))
-                                )
-                            ),
-                    )
                 }
 
                 lyricsState.lyrics is Lyrics.Plain -> {
@@ -1220,16 +1158,16 @@ private fun FullScreenKaraokeLyricsBody(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 24.dp, vertical = 20.dp),
+                            .padding(horizontal = 24.dp, vertical = 32.dp),
                     ) {
                         Text(
                             text = lyricsState.lyrics.text,
                             style = MaterialTheme.typography.headlineSmall.copy(
-                                fontSize = 21.sp,
-                                lineHeight = 33.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 22.sp,
+                                lineHeight = 34.sp,
+                                fontWeight = FontWeight.Bold,
                             ),
-                            color = Color.White.copy(alpha = 0.88f),
+                            color = Color.White.copy(alpha = 0.90f),
                         )
                     }
                 }
@@ -1239,7 +1177,7 @@ private fun FullScreenKaraokeLyricsBody(
                         Text(
                             text = "Текст песни не найден на сервере",
                             style = MaterialTheme.typography.titleMedium,
-                            color = dynamicColors.onSurfaceVariant,
+                            color = Color.White.copy(alpha = 0.72f),
                             textAlign = TextAlign.Center,
                         )
                     }
@@ -1247,19 +1185,27 @@ private fun FullScreenKaraokeLyricsBody(
             }
         }
 
-        // Inline mini playback strip at the bottom of lyrics (never leave lyrics to scrub/pause!)
+        // Sleek bottom transport bar right inside lyrics
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            IconButton(onClick = onOpenQueue, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = "Очередь",
+                    tint = Color.White.copy(alpha = 0.8f),
+                )
+            }
+
             Column(modifier = Modifier.weight(1f)) {
                 SlimSpotifySeekBar(
                     progress = progress,
                     onSeek = onSeekFraction,
-                    activeColor = dynamicColors.accent,
+                    activeColor = Color.White,
                     trackColor = Color.White.copy(alpha = 0.22f),
                 )
                 Row(
@@ -1269,12 +1215,12 @@ private fun FullScreenKaraokeLyricsBody(
                     Text(
                         text = formatDurationMs(playback.positionMs),
                         style = MaterialTheme.typography.labelSmall,
-                        color = dynamicColors.onSurfaceVariant,
+                        color = Color.White.copy(alpha = 0.68f),
                     )
                     Text(
                         text = formatDurationMs(playback.durationMs),
                         style = MaterialTheme.typography.labelSmall,
-                        color = dynamicColors.onSurfaceVariant,
+                        color = Color.White.copy(alpha = 0.68f),
                     )
                 }
             }
@@ -1282,15 +1228,15 @@ private fun FullScreenKaraokeLyricsBody(
             Surface(
                 onClick = onTogglePlayPause,
                 shape = CircleShape,
-                color = dynamicColors.accent,
-                contentColor = dynamicColors.onAccent,
-                modifier = Modifier.size(48.dp),
+                color = Color.White,
+                contentColor = Color(0xFF0B0B0E),
+                modifier = Modifier.size(46.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (playback.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (playback.isPlaying) "Пауза" else "Играть",
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(25.dp),
                     )
                 }
             }

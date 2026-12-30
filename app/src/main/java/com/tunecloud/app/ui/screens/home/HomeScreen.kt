@@ -263,21 +263,12 @@ fun HomeScreen(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color(0xFF0B0B0E),
-                                border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
-                                modifier = Modifier.size(38.dp),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    TuneCloudLogoMark(
-                                        barColor = Color.White,
-                                        modifier = Modifier.size(26.dp),
-                                    )
-                                }
-                            }
+                            TuneCloudLogoMark(
+                                barColor = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(30.dp),
+                            )
                             Text(
                                 text = "TuneCloud",
                                 style = MaterialTheme.typography.headlineMedium,
