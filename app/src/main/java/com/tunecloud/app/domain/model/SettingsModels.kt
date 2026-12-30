@@ -19,7 +19,7 @@ data class ServerConfig(
 }
 
 enum class ThemeMode(val label: String) {
-    MIDNIGHT("Midnight (TuneCloud)"),
+    MIDNIGHT("Obsidian (TuneCloud)"),
     AMOLED("AMOLED Black"),
     LIGHT("Светлая"),
     SYSTEM("Системная"),
@@ -40,9 +40,9 @@ enum class StreamQuality(
 }
 
 enum class AlbumListType(val apiValue: String, val label: String) {
-    RECENT("recent", "Недавно прослушанные"),
-    NEWEST("newest", "Недавно добавленные"),
-    FREQUENT("frequent", "Часто слушаемые"),
+    RECENT("recent", "Недавние"),
+    NEWEST("newest", "Новые"),
+    FREQUENT("frequent", "Частые"),
     RANDOM("random", "Случайные"),
     ALPHABETICAL_BY_NAME("alphabeticalByName", "По названию"),
     ALPHABETICAL_BY_ARTIST("alphabeticalByArtist", "По артисту"),
@@ -50,8 +50,38 @@ enum class AlbumListType(val apiValue: String, val label: String) {
 }
 
 enum class GridDensity(val columns: Int, val label: String) {
-    STANDARD(2, "Стандартная"),
-    COMPACT(3, "Компактная"),
+    STANDARD(2, "2 колонки"),
+    COMPACT(3, "3 колонки"),
+}
+
+// --- Design Lab Options ---
+
+enum class NowPlayingStyle(val label: String, val subtitle: String) {
+    EDITORIAL("Editorial", "Крупная обложка, воздух, без рамок"),
+    FULL_BLEED("Full-Bleed", "Обложка edge-to-edge с градиентом"),
+    NAMIDA_DECK("Namida Deck", "Обложка + тональная карточка контролов"),
+}
+
+enum class SeekBarStyle(val label: String) {
+    WAVY_M3E("Волна (Material 3 Expressive)"),
+    WAVEFORM_NAMIDA("Вейвформ (Namida)"),
+    SLIM_SPOTIFY("Минимализм (Spotify / TuneCloud)"),
+}
+
+enum class TrackRowStyle(val label: String) {
+    CLEAN_SPOTIFY("Чистый список (TuneCloud / Spotify)"),
+    CARDS_NAMIDA("Карточки-пилюли (Namida)"),
+}
+
+enum class AppFontStyle(val label: String) {
+    GOOGLE_SANS("Google Sans (Кириллица)"),
+    ONEST("Onest"),
+    INTER("Inter"),
+}
+
+enum class NavBarStyle(val label: String) {
+    FLOATING_PILL("Плавающая пилюля (M3E)"),
+    DOCKED_TUNECLOUD("Стеклянный док (TuneCloud / Spotify)"),
 }
 
 data class UserSettings(
@@ -60,4 +90,12 @@ data class UserSettings(
     val streamQuality: StreamQuality = StreamQuality.ORIGINAL,
     val audioCacheMaxMb: Int = 512,
     val gridDensity: GridDensity = GridDensity.STANDARD,
+    // Design Lab
+    val nowPlayingStyle: NowPlayingStyle = NowPlayingStyle.EDITORIAL,
+    val seekBarStyle: SeekBarStyle = SeekBarStyle.WAVY_M3E,
+    val trackRowStyle: TrackRowStyle = TrackRowStyle.CLEAN_SPOTIFY,
+    val fontStyle: AppFontStyle = AppFontStyle.GOOGLE_SANS,
+    val navBarStyle: NavBarStyle = NavBarStyle.FLOATING_PILL,
+    val liquidAmbienceEnabled: Boolean = true,
+    val showLyricsPreviewCard: Boolean = true,
 )

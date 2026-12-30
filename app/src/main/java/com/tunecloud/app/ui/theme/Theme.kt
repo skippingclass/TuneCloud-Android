@@ -8,33 +8,36 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import com.tunecloud.app.domain.model.AppFontStyle
 import com.tunecloud.app.domain.model.ThemeMode
+import com.tunecloud.app.domain.model.UserSettings
 
 val LocalHairlineBorder = staticCompositionLocalOf { HairlineDark }
+val LocalDesignSettings = staticCompositionLocalOf { UserSettings() }
 
 @Composable
 fun TuneCloudTheme(
-    themeMode: ThemeMode = ThemeMode.MIDNIGHT,
-    useDynamicWallpaperColors: Boolean = false,
+    settings: UserSettings = UserSettings(),
     ambientTint: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val useDark = when (themeMode) {
+    val useDark = when (settings.themeMode) {
         ThemeMode.MIDNIGHT, ThemeMode.AMOLED -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> systemDark
     }
 
     val baseScheme = when {
-        useDynamicWallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        settings.useDynamicWallpaperColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val dynamic = if (useDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (themeMode == ThemeMode.AMOLED) {
+            if (settings.themeMode == ThemeMode.AMOLED) {
                 dynamic.copy(
                     background = Color.Black,
                     surface = Color.Black,
@@ -44,14 +47,14 @@ fun TuneCloudTheme(
                 dynamic
             }
         }
-        themeMode == ThemeMode.AMOLED -> AmoledDarkColorScheme
+        settings.themeMode == ThemeMode.AMOLED -> AmoledDarkColorScheme
         useDark -> MidnightDarkColorScheme
         else -> TuneCloudLightColorScheme
     }
 
-    // Subtle Namida-style tonal warmth from currently playing artwork when in dark mode
-    val colorScheme = if (useDark && ambientTint != null && !useDynamicWallpaperColors) {
-        val tintStrength = if (themeMode == ThemeMode.AMOLED) 0.05f else 0.08f
+    // Subtle tonal warmth from active track artwork
+    val colorScheme = if (useDark && ambientTint != null && !settings.useDynamicWallpaperColors) {
+        val tintStrength = if (settings.themeMode == ThemeMode.AMOLED) 0.05f else 0.08f
         baseScheme.copy(
             primary = lerp(baseScheme.primary, ambientTint, 0.70f),
             primaryContainer = lerp(baseScheme.primaryContainer, ambientTint, 0.28f),
@@ -71,11 +74,16 @@ fun TuneCloudTheme(
         HairlineLight
     }
 
-    CompositionLocalProvider(LocalHairlineBorder provides hairline) {
+    val typography = remember(settings.fontStyle) { typographyFor(settings.fontStyle) }
+
+    CompositionLocalProvider(
+        LocalHairlineBorder provides hairline,
+        LocalDesignSettings provides settings,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = MotionScheme.expressive(),
-            typography = TuneCloudTypography,
+            typography = typography,
             shapes = TuneCloudShapes,
             content = content,
         )

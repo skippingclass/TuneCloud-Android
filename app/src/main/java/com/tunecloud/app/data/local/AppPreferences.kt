@@ -8,10 +8,15 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.tunecloud.app.domain.model.AppFontStyle
 import com.tunecloud.app.domain.model.GridDensity
+import com.tunecloud.app.domain.model.NavBarStyle
+import com.tunecloud.app.domain.model.NowPlayingStyle
+import com.tunecloud.app.domain.model.SeekBarStyle
 import com.tunecloud.app.domain.model.ServerConfig
 import com.tunecloud.app.domain.model.StreamQuality
 import com.tunecloud.app.domain.model.ThemeMode
+import com.tunecloud.app.domain.model.TrackRowStyle
 import com.tunecloud.app.domain.model.UserSettings
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -36,6 +41,15 @@ class AppPreferences @Inject constructor(
         val STREAM_QUALITY = stringPreferencesKey("stream_quality")
         val AUDIO_CACHE_MAX_MB = intPreferencesKey("audio_cache_max_mb")
         val GRID_DENSITY = stringPreferencesKey("grid_density")
+
+        // Design Lab
+        val NOW_PLAYING_STYLE = stringPreferencesKey("design_now_playing_style")
+        val SEEK_BAR_STYLE = stringPreferencesKey("design_seek_bar_style")
+        val TRACK_ROW_STYLE = stringPreferencesKey("design_track_row_style")
+        val FONT_STYLE = stringPreferencesKey("design_font_style")
+        val NAV_BAR_STYLE = stringPreferencesKey("design_nav_bar_style")
+        val LIQUID_AMBIENCE = booleanPreferencesKey("design_liquid_ambience")
+        val LYRICS_PREVIEW_CARD = booleanPreferencesKey("design_lyrics_preview_card")
     }
 
     val serverConfig: Flow<ServerConfig?> = context.dataStore.data.map { prefs ->
@@ -51,17 +65,18 @@ class AppPreferences @Inject constructor(
 
     val userSettings: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         UserSettings(
-            themeMode = prefs[Keys.THEME_MODE]
-                ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
-                ?: ThemeMode.MIDNIGHT,
+            themeMode = prefs.enumOrDefault(Keys.THEME_MODE, ThemeMode.MIDNIGHT),
             useDynamicWallpaperColors = prefs[Keys.DYNAMIC_WALLPAPER_COLORS] ?: false,
-            streamQuality = prefs[Keys.STREAM_QUALITY]
-                ?.let { runCatching { StreamQuality.valueOf(it) }.getOrNull() }
-                ?: StreamQuality.ORIGINAL,
+            streamQuality = prefs.enumOrDefault(Keys.STREAM_QUALITY, StreamQuality.ORIGINAL),
             audioCacheMaxMb = prefs[Keys.AUDIO_CACHE_MAX_MB] ?: 512,
-            gridDensity = prefs[Keys.GRID_DENSITY]
-                ?.let { runCatching { GridDensity.valueOf(it) }.getOrNull() }
-                ?: GridDensity.STANDARD,
+            gridDensity = prefs.enumOrDefault(Keys.GRID_DENSITY, GridDensity.STANDARD),
+            nowPlayingStyle = prefs.enumOrDefault(Keys.NOW_PLAYING_STYLE, NowPlayingStyle.EDITORIAL),
+            seekBarStyle = prefs.enumOrDefault(Keys.SEEK_BAR_STYLE, SeekBarStyle.WAVY_M3E),
+            trackRowStyle = prefs.enumOrDefault(Keys.TRACK_ROW_STYLE, TrackRowStyle.CLEAN_SPOTIFY),
+            fontStyle = prefs.enumOrDefault(Keys.FONT_STYLE, AppFontStyle.GOOGLE_SANS),
+            navBarStyle = prefs.enumOrDefault(Keys.NAV_BAR_STYLE, NavBarStyle.FLOATING_PILL),
+            liquidAmbienceEnabled = prefs[Keys.LIQUID_AMBIENCE] ?: true,
+            showLyricsPreviewCard = prefs[Keys.LYRICS_PREVIEW_CARD] ?: true,
         )
     }
 
@@ -103,4 +118,37 @@ class AppPreferences @Inject constructor(
     suspend fun setGridDensity(density: GridDensity) {
         context.dataStore.edit { it[Keys.GRID_DENSITY] = density.name }
     }
+
+    suspend fun setNowPlayingStyle(style: NowPlayingStyle) {
+        context.dataStore.edit { it[Keys.NOW_PLAYING_STYLE] = style.name }
+    }
+
+    suspend fun setSeekBarStyle(style: SeekBarStyle) {
+        context.dataStore.edit { it[Keys.SEEK_BAR_STYLE] = style.name }
+    }
+
+    suspend fun setTrackRowStyle(style: TrackRowStyle) {
+        context.dataStore.edit { it[Keys.TRACK_ROW_STYLE] = style.name }
+    }
+
+    suspend fun setFontStyle(style: AppFontStyle) {
+        context.dataStore.edit { it[Keys.FONT_STYLE] = style.name }
+    }
+
+    suspend fun setNavBarStyle(style: NavBarStyle) {
+        context.dataStore.edit { it[Keys.NAV_BAR_STYLE] = style.name }
+    }
+
+    suspend fun setLiquidAmbienceEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LIQUID_AMBIENCE] = enabled }
+    }
+
+    suspend fun setShowLyricsPreviewCard(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LYRICS_PREVIEW_CARD] = enabled }
+    }
+
+    private inline fun <reified T : Enum<T>> Preferences.enumOrDefault(
+        key: Preferences.Key<String>,
+        default: T,
+    ): T = this[key]?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 }

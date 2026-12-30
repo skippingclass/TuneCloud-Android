@@ -2,18 +2,23 @@ package com.tunecloud.app.domain.repository
 
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.AlbumListType
+import com.tunecloud.app.domain.model.AppFontStyle
 import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.GridDensity
 import com.tunecloud.app.domain.model.Lyrics
+import com.tunecloud.app.domain.model.NavBarStyle
+import com.tunecloud.app.domain.model.NowPlayingStyle
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.RemotePlayQueue
 import com.tunecloud.app.domain.model.ScanStatus
 import com.tunecloud.app.domain.model.SearchResults
+import com.tunecloud.app.domain.model.SeekBarStyle
 import com.tunecloud.app.domain.model.ServerConfig
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.model.StarredContent
 import com.tunecloud.app.domain.model.StreamQuality
 import com.tunecloud.app.domain.model.ThemeMode
+import com.tunecloud.app.domain.model.TrackRowStyle
 import com.tunecloud.app.domain.model.UserSettings
 import kotlinx.coroutines.flow.Flow
 
@@ -73,4 +78,12 @@ interface SettingsRepository {
     suspend fun setStreamQuality(quality: StreamQuality)
     suspend fun setAudioCacheMaxMb(maxMb: Int)
     suspend fun setGridDensity(density: GridDensity)
+    // Design Lab
+    suspend fun setNowPlayingStyle(style: NowPlayingStyle)
+    suspend fun setSeekBarStyle(style: SeekBarStyle)
+    suspend fun setTrackRowStyle(style: TrackRowStyle)
+    suspend fun setFontStyle(style: AppFontStyle)
+    suspend fun setNavBarStyle(style: NavBarStyle)
+    suspend fun setLiquidAmbienceEnabled(enabled: Boolean)
+    suspend fun setShowLyricsPreviewCard(enabled: Boolean)
 }
