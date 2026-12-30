@@ -4,6 +4,7 @@ import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.AlbumListType
 import com.tunecloud.app.domain.model.AppFontStyle
 import com.tunecloud.app.domain.model.Artist
+import com.tunecloud.app.domain.model.ArtistInfo
 import com.tunecloud.app.domain.model.GridDensity
 import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.NavBarStyle
@@ -35,6 +36,8 @@ interface LibraryRepository {
     suspend fun getAlbumList(type: AlbumListType, size: Int = 30, offset: Int = 0): Result<List<Album>>
     suspend fun getArtists(): Result<List<Artist>>
     suspend fun getArtist(id: String): Result<Artist>
+    suspend fun getArtistInfo(id: String): Result<ArtistInfo>
+    suspend fun getTopSongs(artistName: String, artistId: String? = null, count: Int = 15): Result<List<Song>>
     suspend fun getAlbum(id: String): Result<Album>
     suspend fun getSong(id: String): Result<Song>
     suspend fun getRandomSongs(size: Int = 50): Result<List<Song>>

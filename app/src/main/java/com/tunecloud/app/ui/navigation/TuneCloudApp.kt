@@ -332,6 +332,7 @@ private fun AuthenticatedAppShell(
                             artistId = route.artistId,
                             onBack = { navController.popBackStack() },
                             onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
+                            onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
                             bottomContentPadding = bottomPadding,
                         )
                     }

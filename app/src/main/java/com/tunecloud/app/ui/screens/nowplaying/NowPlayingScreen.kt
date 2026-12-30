@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -337,39 +338,55 @@ fun NowPlayingScreen(
                     .statusBarsPadding()
                     .navigationBarsPadding(),
             ) {
-                // Top Bar with TuneCloud-inspired "Обложка | Текст" pill toggle!
+                // Clean Top Bar (Spotify / TuneCloud Mobile style — no cluttered top pill)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    IconButton(onClick = onCollapse) {
+                    IconButton(
+                        onClick = {
+                            if (mode == NowPlayingMode.LYRICS) {
+                                mode = NowPlayingMode.ARTWORK
+                            } else {
+                                onCollapse()
+                            }
+                        },
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "Свернуть",
+                            contentDescription = if (mode == NowPlayingMode.LYRICS) "К обложке" else "Свернуть",
                             tint = dynamicColors.onSurface,
                             modifier = Modifier.size(30.dp),
                         )
                     }
 
-                    // TuneCloud signature mode pill switcher ("Обложка" | "Текст")
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color.Black.copy(alpha = 0.30f),
-                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                            .clickable(enabled = mode == NowPlayingMode.ARTWORK && !song.albumId.isNullOrBlank()) {
+                                song.albumId?.let {
+                                    onCollapse()
+                                    onOpenAlbum(it)
+                                }
+                            },
                     ) {
-                        Row(modifier = Modifier.padding(3.dp)) {
-                            ModeSegmentPill(
-                                label = "Обложка",
-                                selected = mode == NowPlayingMode.ARTWORK,
-                                onClick = { mode = NowPlayingMode.ARTWORK },
-                            )
-                            ModeSegmentPill(
-                                label = "Текст",
-                                selected = mode == NowPlayingMode.LYRICS,
-                                onClick = { mode = NowPlayingMode.LYRICS },
+                        Text(
+                            text = if (mode == NowPlayingMode.LYRICS) "ТЕКСТ ПЕСНИ" else "СЕЙЧАС ИГРАЕТ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = dynamicColors.onSurfaceVariant.copy(alpha = 0.8f),
+                        )
+                        if (mode == NowPlayingMode.ARTWORK && song.album.isNotBlank()) {
+                            Text(
+                                text = song.album,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = dynamicColors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -524,37 +541,6 @@ fun NowPlayingScreen(
 }
 
 @Composable
-private fun ModeSegmentPill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val bg by animateColorAsState(
-        targetValue = if (selected) Color.White.copy(alpha = 0.20f) else Color.Transparent,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "segBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) Color.White else Color.White.copy(alpha = 0.62f),
-        label = "segFg",
-    )
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = bg,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            ),
-            color = fg,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        )
-    }
-}
-
-@Composable
 private fun ArtworkPlayerBody(
     style: NowPlayingStyle,
     showLyricsPreviewCard: Boolean,
@@ -598,16 +584,14 @@ private fun ArtworkPlayerBody(
         } else {
             Spacer(Modifier.height(6.dp))
             val horizontalPad = if (style == NowPlayingStyle.EDITORIAL) 14.dp else 22.dp
-            val artCorner = if (style == NowPlayingStyle.EDITORIAL) 24.dp else 26.dp
+            val artCorner = if (style == NowPlayingStyle.EDITORIAL) 22.dp else 24.dp
 
             with(sharedTransitionScope) {
                 HorizontalPager(
                     state = pagerState,
                     contentPadding = PaddingValues(horizontal = horizontalPad),
                     pageSpacing = 14.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(if (style == NowPlayingStyle.EDITORIAL) 0.98f else 1.04f),
+                    modifier = Modifier.fillMaxWidth(),
                 ) { page ->
                     val pageSong = queue[page]
                     val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
@@ -642,9 +626,11 @@ private fun ArtworkPlayerBody(
                         Modifier.fillMaxSize()
                     }
 
+                    // Strict 1:1 square artwork inside page (never stretched by contentPadding!)
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .fillMaxWidth()
+                            .aspectRatio(1f)
                             .graphicsLayer {
                                 val total = pagerScale * playingScale
                                 scaleX = total
@@ -873,9 +859,21 @@ private fun ArtworkPlayerBody(
             )
 
             Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = onOpenLyrics) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lyrics,
+                        contentDescription = "Текст песни",
+                        tint = if (lyricsState.lyrics !is Lyrics.Empty) {
+                            dynamicColors.accent
+                        } else {
+                            dynamicColors.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
                 IconButton(onClick = onOpenSleepTimer) {
                     Icon(
                         imageVector = Icons.Rounded.Bedtime,

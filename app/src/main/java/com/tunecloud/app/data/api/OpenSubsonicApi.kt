@@ -26,6 +26,19 @@ interface OpenSubsonicApi {
     @GET("rest/getArtist.view")
     suspend fun getArtist(@Query("id") id: String): SubsonicEnvelope
 
+    @GET("rest/getArtistInfo2.view")
+    suspend fun getArtistInfo2(
+        @Query("id") id: String,
+        @Query("count") count: Int = 12,
+    ): SubsonicEnvelope
+
+    @GET("rest/getTopSongs.view")
+    suspend fun getTopSongs(
+        @Query("artist") artist: String? = null,
+        @Query("id") id: String? = null,
+        @Query("count") count: Int = 15,
+    ): SubsonicEnvelope
+
     @GET("rest/getAlbum.view")
     suspend fun getAlbum(@Query("id") id: String): SubsonicEnvelope
 

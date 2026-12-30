@@ -2,6 +2,7 @@ package com.tunecloud.app.data.api.dto
 
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.Artist
+import com.tunecloud.app.domain.model.ArtistInfo
 import com.tunecloud.app.domain.model.AudioQuality
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.RemotePlayQueue
@@ -53,6 +54,8 @@ data class SubsonicResponseDto(
     val lyrics: PlainLyricsDto? = null,
     val playQueue: PlayQueueDto? = null,
     val scanStatus: ScanStatusDto? = null,
+    val artistInfo2: ArtistInfo2Dto? = null,
+    val topSongs: TopSongsDto? = null,
 )
 
 @Serializable
@@ -286,3 +289,19 @@ data class ScanStatusDto(
 ) {
     fun toDomain(): ScanStatus = ScanStatus(scanning = scanning, count = count)
 }
+
+@Serializable
+data class ArtistInfo2Dto(
+    val biography: String? = null,
+    val similarArtist: List<ArtistDto> = emptyList(),
+) {
+    fun toDomain(): ArtistInfo = ArtistInfo(
+        biography = biography?.replace(Regex("<[^>]*>"), "")?.trim()?.takeIf { it.isNotBlank() },
+        similarArtists = similarArtist.map { it.toDomain() },
+    )
+}
+
+@Serializable
+data class TopSongsDto(
+    val song: List<SongDto> = emptyList(),
+)

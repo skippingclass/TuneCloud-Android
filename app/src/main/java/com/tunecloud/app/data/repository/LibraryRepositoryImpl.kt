@@ -7,6 +7,7 @@ import com.tunecloud.app.data.local.SearchHistoryEntity
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.AlbumListType
 import com.tunecloud.app.domain.model.Artist
+import com.tunecloud.app.domain.model.ArtistInfo
 import com.tunecloud.app.domain.model.LyricLine
 import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.Playlist
@@ -47,6 +48,24 @@ class LibraryRepositoryImpl @Inject constructor(
             .requireOk()
             .artist?.toDomain()
             ?: error("Артист не найден")
+    }
+
+    override suspend fun getArtistInfo(id: String): Result<ArtistInfo> = runCatching {
+        api.getArtistInfo2(id)
+            .requireOk()
+            .artistInfo2?.toDomain()
+            ?: ArtistInfo()
+    }
+
+    override suspend fun getTopSongs(
+        artistName: String,
+        artistId: String?,
+        count: Int,
+    ): Result<List<Song>> = runCatching {
+        api.getTopSongs(artist = artistName, id = artistId, count = count)
+            .requireOk()
+            .topSongs?.song.orEmpty()
+            .map { it.toDomain() }
     }
 
     override suspend fun getAlbum(id: String): Result<Album> = runCatching {

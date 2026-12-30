@@ -20,13 +20,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.tunecloud.app.MainActivity
 import com.tunecloud.app.R
-import com.tunecloud.app.domain.repository.LibraryRepository
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @OptIn(UnstableApi::class)
@@ -36,10 +30,6 @@ class TuneCloudPlaybackService : MediaSessionService() {
     @Inject
     lateinit var audioCacheManager: AudioCacheManager
 
-    @Inject
-    lateinit var libraryRepository: LibraryRepository
-
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var mediaSession: MediaSession? = null
 
     override fun onCreate() {
@@ -82,15 +72,15 @@ class TuneCloudPlaybackService : MediaSessionService() {
                 session: MediaSession,
                 controller: MediaSession.ControllerInfo,
             ): MediaSession.ConnectionResult {
-                val base = super.onConnect(session, controller)
-                val sessionCommands = base.availableSessionCommands.buildUpon()
+                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    .buildUpon()
                     .add(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
                     .add(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
                     .build()
-                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                    .setAvailableSessionCommands(sessionCommands)
-                    .setAvailablePlayerCommands(base.availablePlayerCommands)
-                    .build()
+                return MediaSession.ConnectionResult.accept(
+                    sessionCommands,
+                    MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS,
+                )
             }
 
             override fun onCustomCommand(
@@ -170,7 +160,6 @@ class TuneCloudPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()

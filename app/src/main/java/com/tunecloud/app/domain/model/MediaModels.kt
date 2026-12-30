@@ -89,6 +89,11 @@ data class Artist(
     val albums: List<Album> = emptyList(),
 )
 
+data class ArtistInfo(
+    val biography: String? = null,
+    val similarArtists: List<Artist> = emptyList(),
+)
+
 data class Playlist(
     val id: String,
     val name: String,
