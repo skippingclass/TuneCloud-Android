@@ -611,17 +611,22 @@ private fun EditorialArtworkPlayer(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (page == safeIndex) {
+                                // Keep sharedElement strictly on static CoverArtwork and mount TextureView ONLY
+                                // after SharedTransitionLayout settles so its SurfaceTexture is never abandoned!
                                 AnimatedCoverArtwork(
                                     coverArtId = pageSong.coverArtId,
                                     coverArtUrl = coverUrlProvider(pageSong.coverArtId, 1000),
                                     contentDescription = pageSong.title,
                                     motionCover = motionCover,
-                                    enabled = animatedCoversEnabled,
+                                    enabled = animatedCoversEnabled && !sharedTransitionScope.isTransitionActive,
                                     paused = !playback.isPlaying || pagerState.isScrollInProgress,
                                     shape = RoundedCornerShape(22.dp),
                                     sizePx = 1000,
                                     fallback = ArtworkFallback.SONG,
-                                    modifier = artModifier.shadow(28.dp, RoundedCornerShape(22.dp)),
+                                    staticCoverModifier = artModifier,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .shadow(28.dp, RoundedCornerShape(22.dp)),
                                 )
                             } else {
                                 CoverArtwork(

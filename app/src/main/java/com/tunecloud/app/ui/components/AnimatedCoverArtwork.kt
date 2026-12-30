@@ -66,6 +66,7 @@ fun AnimatedCoverArtwork(
     enabled: Boolean,
     paused: Boolean,
     modifier: Modifier = Modifier,
+    staticCoverModifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(22.dp),
     sizePx: Int = 1000,
     fallback: ArtworkFallback = ArtworkFallback.SONG,
@@ -78,7 +79,7 @@ fun AnimatedCoverArtwork(
             shape = shape,
             sizePx = sizePx,
             fallback = fallback,
-            modifier = Modifier.fillMaxSize(),
+            modifier = staticCoverModifier.fillMaxSize(),
         )
 
         if (enabled && motionCover != null) {
@@ -227,6 +228,8 @@ private fun MotionVideoOverlay(
         label = "motionCoverAlpha",
     )
 
+    var lastTransformKey by remember(file.absolutePath) { mutableStateOf("") }
+
     AndroidView(
         factory = { ctx ->
             TextureView(ctx).apply {
@@ -235,7 +238,11 @@ private fun MotionVideoOverlay(
                 exoPlayer.setVideoTextureView(this)
                 addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                     val tv = v as TextureView
-                    applyCenterCropTransform(tv, videoWidth, videoHeight)
+                    val key = "${tv.width}x${tv.height}_${videoWidth}x${videoHeight}"
+                    if (key != lastTransformKey && tv.width > 0 && tv.height > 0 && videoWidth > 0 && videoHeight > 0) {
+                        lastTransformKey = key
+                        applyCenterCropTransform(tv, videoWidth, videoHeight)
+                    }
                 }
             }
         },
@@ -245,7 +252,11 @@ private fun MotionVideoOverlay(
                 textureView.tag = exoPlayer
                 exoPlayer.setVideoTextureView(textureView)
             }
-            applyCenterCropTransform(textureView, videoWidth, videoHeight)
+            val key = "${textureView.width}x${textureView.height}_${videoWidth}x${videoHeight}"
+            if (key != lastTransformKey && textureView.width > 0 && textureView.height > 0 && videoWidth > 0 && videoHeight > 0) {
+                lastTransformKey = key
+                applyCenterCropTransform(textureView, videoWidth, videoHeight)
+            }
         },
         modifier = modifier.graphicsLayer { alpha = videoAlpha },
     )
