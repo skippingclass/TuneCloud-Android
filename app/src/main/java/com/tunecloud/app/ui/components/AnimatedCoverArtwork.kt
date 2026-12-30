@@ -1,6 +1,8 @@
 package com.tunecloud.app.ui.components
 
+import android.content.Context
 import android.graphics.Matrix
+import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,20 +31,28 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.tunecloud.app.domain.model.MotionCoverInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+
+private const val MAX_MOTION_CACHE_BYTES = 120L * 1024L * 1024L
 
 /**
  * Apple Music animated motion cover artwork (backed by TuneCloud's `/api/cover/album/:id/motion.mp4`).
  * - Immediately displays crisp static [CoverArtwork] underneath (zero black flash).
- * - When [motionCover] is available and [enabled] is true, streams a muted looping hardware-decoded
- *   MP4 on a [TextureView] (cleanly clipped to [shape] and transformed smoothly with Compose layers)
- *   and crossfades it in once the first video frame renders.
+ * - Downloads the short MP4 once into `cacheDir/motion_covers` and loops it straight from local
+ *   disk so looping is 100% seamless with zero HTTP re-buffering stalls or FLAC bandwidth contention.
+ * - Binds `TextureView` strictly once per player instance (never re-binding on 250ms recompositions).
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -89,24 +99,42 @@ private fun MotionVideoOverlay(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var firstFrameRendered by remember(motionCover.videoUrl) { mutableStateOf(false) }
+    var localVideoFile by remember(motionCover.videoUrl) { mutableStateOf<File?>(null) }
     var failed by remember(motionCover.videoUrl) { mutableStateOf(false) }
-    var lifecycleResumed by remember { mutableStateOf(true) }
-    var videoWidth by remember(motionCover.videoUrl) { mutableIntStateOf(0) }
-    var videoHeight by remember(motionCover.videoUrl) { mutableIntStateOf(0) }
 
-    val exoPlayer = remember(motionCover.videoUrl, motionCover.authToken) {
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .apply {
-                if (!motionCover.authToken.isNullOrBlank()) {
-                    setDefaultRequestProperties(
-                        mapOf("Authorization" to "Bearer ${motionCover.authToken}")
-                    )
-                }
-            }
+    // Download once to local disk cache so ExoPlayer loops seamlessly at 0ms latency
+    LaunchedEffect(motionCover.videoUrl, motionCover.authToken) {
+        failed = false
+        val cached = withContext(Dispatchers.IO) {
+            downloadOrGetCachedMotionMp4(context, motionCover)
+        }
+        if (cached != null && cached.exists() && cached.length() > 0L) {
+            localVideoFile = cached
+        } else {
+            failed = true
+        }
+    }
+
+    val file = localVideoFile
+    if (failed || file == null) return
+
+    var firstFrameRendered by remember(file.absolutePath) { mutableStateOf(false) }
+    var lifecycleResumed by remember { mutableStateOf(true) }
+    var videoWidth by remember(file.absolutePath) { mutableIntStateOf(0) }
+    var videoHeight by remember(file.absolutePath) { mutableIntStateOf(0) }
+
+    val exoPlayer = remember(file.absolutePath) {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 1_500,
+                /* maxBufferMs = */ 10_000,
+                /* bufferForPlaybackMs = */ 200,
+                /* bufferForPlaybackAfterRebufferMs = */ 200,
+            )
+            .build()
+
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+            .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -118,7 +146,7 @@ private fun MotionVideoOverlay(
             .apply {
                 volume = 0f
                 repeatMode = Player.REPEAT_MODE_ONE
-                setMediaItem(MediaItem.fromUri(motionCover.videoUrl))
+                setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
                 prepare()
             }
     }
@@ -148,7 +176,9 @@ private fun MotionVideoOverlay(
                 }
             }
 
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            override fun onPlayerError(error: PlaybackException) {
+                // Corrupt partial file? Delete so next attempt fetches cleanly
+                runCatching { file.delete() }
                 failed = true
                 firstFrameRendered = false
             }
@@ -171,21 +201,95 @@ private fun MotionVideoOverlay(
         label = "motionCoverAlpha",
     )
 
-    if (!failed) {
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    isOpaque = false
-                    exoPlayer.setVideoTextureView(this)
+    AndroidView(
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                isOpaque = false
+                tag = exoPlayer
+                exoPlayer.setVideoTextureView(this)
+                addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                    val tv = v as TextureView
+                    applyCenterCropTransform(tv, videoWidth, videoHeight)
                 }
-            },
-            update = { textureView ->
+            }
+        },
+        update = { textureView ->
+            // ONLY re-attach TextureView if the ExoPlayer instance actually changed!
+            if (textureView.tag !== exoPlayer) {
+                textureView.tag = exoPlayer
                 exoPlayer.setVideoTextureView(textureView)
-                applyCenterCropTransform(textureView, videoWidth, videoHeight)
-            },
-            modifier = modifier.graphicsLayer { alpha = videoAlpha },
-        )
+            }
+            applyCenterCropTransform(textureView, videoWidth, videoHeight)
+        },
+        modifier = modifier.graphicsLayer { alpha = videoAlpha },
+    )
+}
+
+private fun downloadOrGetCachedMotionMp4(
+    context: Context,
+    motionCover: MotionCoverInfo,
+): File? {
+    val dir = File(context.cacheDir, "motion_covers").apply { mkdirs() }
+    val key = sha1Hex(motionCover.videoUrl)
+    val target = File(dir, "$key.mp4")
+
+    if (target.exists() && target.length() > 1024L) {
+        target.setLastModified(System.currentTimeMillis())
+        return target
     }
+
+    val temp = File(dir, "$key.tmp")
+    return runCatching {
+        val conn = (URL(motionCover.videoUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            if (!motionCover.authToken.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer ${motionCover.authToken}")
+            }
+        }
+        try {
+            if (conn.responseCode !in 200..299) return null
+            conn.inputStream.use { input ->
+                temp.outputStream().use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+
+        if (temp.length() <= 1024L) {
+            temp.delete()
+            return null
+        }
+        if (target.exists()) target.delete()
+        if (!temp.renameTo(target)) {
+            temp.copyTo(target, overwrite = true)
+            temp.delete()
+        }
+        trimMotionCacheIfNeeded(dir)
+        target
+    }.onFailure {
+        runCatching { temp.delete() }
+    }.getOrNull()
+}
+
+private fun trimMotionCacheIfNeeded(dir: File) {
+    val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".mp4") } ?: return
+    var total = files.sumOf { it.length() }
+    if (total <= MAX_MOTION_CACHE_BYTES) return
+    files.sortBy { it.lastModified() }
+    for (file in files) {
+        if (total <= (MAX_MOTION_CACHE_BYTES * 0.75).toLong()) break
+        val len = file.length()
+        if (file.delete()) total -= len
+    }
+}
+
+private fun sha1Hex(input: String): String {
+    val bytes = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))
+    return bytes.joinToString("") { "%02x".format(it) }
 }
 
 private fun applyCenterCropTransform(
