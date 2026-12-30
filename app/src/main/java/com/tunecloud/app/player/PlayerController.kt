@@ -65,18 +65,24 @@ class PlayerController @Inject constructor(
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var queueSyncJob: Job? = null
+    private var nowPlayingScrobbleJob: Job? = null
     private var isConnecting = false
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
-            syncFromPlayer(player)
+            val timelineChanged = events.contains(Player.EVENT_TIMELINE_CHANGED) ||
+                _state.value.queue.size != player.mediaItemCount
+            syncFromPlayer(player, rebuildQueue = timelineChanged)
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            val song = mediaItem?.let(SongMediaMapper::fromMediaItem)
-            if (song != null && scrobbleTracker.onTrackStarted(song.id)) {
-                scope.launch(Dispatchers.IO) {
-                    libraryRepository.scrobble(song.id, submission = false)
+            val songId = mediaItem?.mediaId ?: return
+            // Debounce "now playing" scrobble by 1.5s so rapid Next-spamming never hammers the server
+            nowPlayingScrobbleJob?.cancel()
+            nowPlayingScrobbleJob = scope.launch(Dispatchers.IO) {
+                delay(1_500L)
+                if (scrobbleTracker.onTrackStarted(songId)) {
+                    libraryRepository.scrobble(songId, submission = false)
                 }
             }
             scheduleQueueSync()
@@ -114,7 +120,7 @@ class PlayerController @Inject constructor(
                 val mediaController = MediaController.Builder(context, token).buildAsync().await()
                 controller = mediaController
                 mediaController.addListener(playerListener)
-                syncFromPlayer(mediaController)
+                syncFromPlayer(mediaController, rebuildQueue = true)
                 if (mediaController.isPlaying) {
                     startPositionTicker()
                 }
@@ -133,9 +139,9 @@ class PlayerController @Inject constructor(
             MediaController.Builder(context, token).buildAsync().await().also { mc ->
                 controller = mc
                 mc.addListener(playerListener)
-                syncFromPlayer(mc)
+                syncFromPlayer(mc, rebuildQueue = true)
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             _state.update { it.copy(errorMessage = "Не удалось подключиться к аудиосервису") }
             null
         }
@@ -150,11 +156,21 @@ class PlayerController @Inject constructor(
             if (items.isEmpty()) return@launch
 
             val safeIndex = startIndex.coerceIn(0, items.lastIndex)
+            // Optimistic UI update for instant 0ms responsiveness
+            _state.update {
+                it.copy(
+                    queue = songs,
+                    currentIndex = safeIndex,
+                    currentSong = songs.getOrNull(safeIndex),
+                    positionMs = 0L,
+                    durationMs = songs.getOrNull(safeIndex)?.durationMs ?: 0L,
+                    shuffleEnabled = shuffle,
+                )
+            }
             mc.shuffleModeEnabled = shuffle
             mc.setMediaItems(items, safeIndex, 0L)
             mc.prepare()
             mc.play()
-            syncFromPlayer(mc)
             scheduleQueueSync()
         }
     }
@@ -172,7 +188,7 @@ class PlayerController @Inject constructor(
                 val insertIndex = (mc.currentMediaItemIndex + 1).coerceAtMost(mc.mediaItemCount)
                 mc.addMediaItem(insertIndex, item)
             }
-            syncFromPlayer(mc)
+            syncFromPlayer(mc, rebuildQueue = true)
             scheduleQueueSync()
         }
     }
@@ -189,7 +205,7 @@ class PlayerController @Inject constructor(
             } else {
                 mc.addMediaItem(item)
             }
-            syncFromPlayer(mc)
+            syncFromPlayer(mc, rebuildQueue = true)
             scheduleQueueSync()
         }
     }
@@ -199,7 +215,7 @@ class PlayerController @Inject constructor(
         if (fromIndex == toIndex) return
         if (fromIndex !in 0 until mc.mediaItemCount || toIndex !in 0 until mc.mediaItemCount) return
         mc.moveMediaItem(fromIndex, toIndex)
-        syncFromPlayer(mc)
+        syncFromPlayer(mc, rebuildQueue = true)
         scheduleQueueSync()
     }
 
@@ -207,16 +223,27 @@ class PlayerController @Inject constructor(
         val mc = controller ?: return
         if (index !in 0 until mc.mediaItemCount) return
         mc.removeMediaItem(index)
-        syncFromPlayer(mc)
+        syncFromPlayer(mc, rebuildQueue = true)
         scheduleQueueSync()
     }
 
     fun skipToQueueIndex(index: Int) {
         val mc = controller ?: return
+        val currentQueue = _state.value.queue
         if (index !in 0 until mc.mediaItemCount) return
+        // Optimistic UI update so skipping feels instantaneous at 120fps
+        currentQueue.getOrNull(index)?.let { targetSong ->
+            _state.update {
+                it.copy(
+                    currentIndex = index,
+                    currentSong = targetSong,
+                    positionMs = 0L,
+                    durationMs = targetSong.durationMs,
+                )
+            }
+        }
         mc.seekTo(index, 0L)
         if (!mc.isPlaying) mc.play()
-        syncFromPlayer(mc)
     }
 
     fun togglePlayPause() {
@@ -240,16 +267,42 @@ class PlayerController @Inject constructor(
 
     fun skipNext() {
         val mc = controller ?: return
-        if (mc.hasNextMediaItem()) {
-            mc.seekToNextMediaItem()
+        if (!mc.hasNextMediaItem()) return
+        val nextIdx = mc.nextMediaItemIndex
+        val currentQueue = _state.value.queue
+        if (nextIdx in currentQueue.indices) {
+            val nextSong = currentQueue[nextIdx]
+            _state.update {
+                it.copy(
+                    currentIndex = nextIdx,
+                    currentSong = nextSong,
+                    positionMs = 0L,
+                    durationMs = nextSong.durationMs,
+                )
+            }
         }
+        mc.seekToNextMediaItem()
     }
 
     fun skipPrevious() {
         val mc = controller ?: return
         if (mc.currentPosition > 3_000L || !mc.hasPreviousMediaItem()) {
             mc.seekTo(0L)
+            _state.update { it.copy(positionMs = 0L) }
         } else {
+            val prevIdx = mc.previousMediaItemIndex
+            val currentQueue = _state.value.queue
+            if (prevIdx in currentQueue.indices) {
+                val prevSong = currentQueue[prevIdx]
+                _state.update {
+                    it.copy(
+                        currentIndex = prevIdx,
+                        currentSong = prevSong,
+                        positionMs = 0L,
+                        durationMs = prevSong.durationMs,
+                    )
+                }
+            }
             mc.seekToPreviousMediaItem()
         }
     }
@@ -257,7 +310,7 @@ class PlayerController @Inject constructor(
     fun toggleShuffle() {
         val mc = controller ?: return
         mc.shuffleModeEnabled = !mc.shuffleModeEnabled
-        syncFromPlayer(mc)
+        syncFromPlayer(mc, rebuildQueue = false)
     }
 
     fun cycleRepeatMode() {
@@ -267,7 +320,7 @@ class PlayerController @Inject constructor(
             Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
             else -> Player.REPEAT_MODE_OFF
         }
-        syncFromPlayer(mc)
+        syncFromPlayer(mc, rebuildQueue = false)
     }
 
     fun setSleepTimer(minutes: Int?) {
@@ -321,6 +374,7 @@ class PlayerController @Inject constructor(
 
     fun stopAndClear() {
         sleepTimerJob?.cancel()
+        nowPlayingScrobbleJob?.cancel()
         stopPositionTicker()
         scrobbleTracker.reset()
         controller?.stop()
@@ -341,7 +395,7 @@ class PlayerController @Inject constructor(
                 .takeIf { it >= 0 } ?: 0
             mc.setMediaItems(items, startIdx, remote.positionMs.coerceAtLeast(0L))
             mc.prepare()
-            syncFromPlayer(mc)
+            syncFromPlayer(mc, rebuildQueue = true)
         }
     }
 
@@ -356,16 +410,21 @@ class PlayerController @Inject constructor(
         )
     }
 
-    private fun syncFromPlayer(player: Player) {
+    private fun syncFromPlayer(player: Player, rebuildQueue: Boolean) {
         val count = player.mediaItemCount
-        val existingStarred = _state.value.queue.associate { it.id to it.starred }
-        val queue = buildList(count) {
-            for (i in 0 until count) {
-                val mapped = SongMediaMapper.fromMediaItem(player.getMediaItemAt(i))
-                val overriddenStar = existingStarred[mapped.id]
-                add(if (overriddenStar != null) mapped.copy(starred = overriddenStar) else mapped)
+        val queue = if (rebuildQueue) {
+            val existingStarred = _state.value.queue.associate { it.id to it.starred }
+            buildList(count) {
+                for (i in 0 until count) {
+                    val mapped = SongMediaMapper.fromMediaItem(player.getMediaItemAt(i))
+                    val overriddenStar = existingStarred[mapped.id]
+                    add(if (overriddenStar != null) mapped.copy(starred = overriddenStar) else mapped)
+                }
             }
+        } else {
+            _state.value.queue
         }
+
         val idx = player.currentMediaItemIndex.takeIf { it in queue.indices } ?: -1
         val currentSong = queue.getOrNull(idx)
         val rawDuration = player.duration.takeIf { it > 0L }
@@ -421,7 +480,7 @@ class PlayerController @Inject constructor(
     private fun scheduleQueueSync() {
         queueSyncJob?.cancel()
         queueSyncJob = scope.launch(Dispatchers.IO) {
-            delay(2_000L)
+            delay(3_000L)
             val snap = _state.value
             if (snap.queue.isNotEmpty()) {
                 libraryRepository.savePlayQueue(

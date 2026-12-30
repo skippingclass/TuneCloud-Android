@@ -9,10 +9,14 @@ import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.player.PlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -23,6 +27,7 @@ data class LyricsUiState(
     val lyrics: Lyrics = Lyrics.Empty,
 )
 
+@OptIn(FlowPreview::class)
 @HiltViewModel
 class NowPlayingViewModel @Inject constructor(
     val playerController: PlayerController,
@@ -39,12 +44,15 @@ class NowPlayingViewModel @Inject constructor(
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
+    private val lyricsMemoryCache = LinkedHashMap<String, Lyrics>(32, 0.75f, true)
+
     init {
         viewModelScope.launch {
             playerController.state
-                .distinctUntilChangedBy { it.currentSong?.id }
-                .collect { st ->
-                    val song = st.currentSong
+                .map { it.currentSong }
+                .distinctUntilChangedBy { it?.id }
+                .debounce(320L)
+                .collectLatest { song ->
                     if (song == null) {
                         _lyricsState.value = LyricsUiState()
                     } else {
@@ -88,14 +96,20 @@ class NowPlayingViewModel @Inject constructor(
         _feedbackMessage.value = null
     }
 
-    private fun loadLyricsFor(song: Song) {
-        viewModelScope.launch {
-            _lyricsState.value = LyricsUiState(songId = song.id, isLoading = true)
-            val result = libraryRepository.getLyrics(song).getOrDefault(Lyrics.Empty)
-            if (playerController.state.value.currentSong?.id == song.id) {
-                _lyricsState.update {
-                    it.copy(isLoading = false, lyrics = result)
-                }
+    private suspend fun loadLyricsFor(song: Song) {
+        lyricsMemoryCache[song.id]?.let { cached ->
+            _lyricsState.value = LyricsUiState(songId = song.id, isLoading = false, lyrics = cached)
+            return
+        }
+        _lyricsState.value = LyricsUiState(songId = song.id, isLoading = true)
+        val result = libraryRepository.getLyrics(song).getOrDefault(Lyrics.Empty)
+        if (lyricsMemoryCache.size > 40) {
+            lyricsMemoryCache.entries.firstOrNull()?.let { lyricsMemoryCache.remove(it.key) }
+        }
+        lyricsMemoryCache[song.id] = result
+        if (playerController.state.value.currentSong?.id == song.id) {
+            _lyricsState.update {
+                it.copy(isLoading = false, lyrics = result)
             }
         }
     }

@@ -23,6 +23,7 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.tunecloud.app.data.api.SubsonicUrlBuilder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Immutable
@@ -56,6 +57,8 @@ fun rememberDynamicPlayerColors(
             target = DynamicPlayerColors()
             return@LaunchedEffect
         }
+        // Debounce rapid track-skipping so we never decode intermediate bitmaps
+        delay(220L)
         val extracted = withContext(Dispatchers.IO) {
             runCatching {
                 val cacheKey = SubsonicUrlBuilder.coverCacheKey(coverArtId, 300)
@@ -63,7 +66,7 @@ fun rememberDynamicPlayerColors(
                     .data(coverArtUrl)
                     .memoryCacheKey(cacheKey)
                     .diskCacheKey(cacheKey)
-                    .size(200)
+                    .size(96)
                     .allowHardware(false)
                     .build()
                 val result = SingletonImageLoader.get(context).execute(request)
@@ -110,7 +113,7 @@ fun rememberDynamicPlayerColors(
 }
 
 private fun extractNamidaExpressiveColors(bitmap: Bitmap): DynamicPlayerColors {
-    val palette = Palette.from(bitmap).maximumColorCount(24).generate()
+    val palette = Palette.from(bitmap).maximumColorCount(12).generate()
 
     val vibrant = palette.vibrantSwatch?.rgb?.let(::Color)
     val lightVibrant = palette.lightVibrantSwatch?.rgb?.let(::Color)
