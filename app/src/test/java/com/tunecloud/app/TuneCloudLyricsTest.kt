@@ -7,9 +7,11 @@ import com.tunecloud.app.data.api.TuneCloudLyricsMapper
 import com.tunecloud.app.data.api.TuneCloudLyricsResponse
 import com.tunecloud.app.data.api.TuneCloudRichLineDto
 import com.tunecloud.app.data.api.TuneCloudSyllableDto
+import com.tunecloud.app.domain.model.ArtistRef
 import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.LyricsAttribution
 import com.tunecloud.app.domain.model.LyricsContributor
+import com.tunecloud.app.ui.components.resolveArtistChoices
 import com.tunecloud.app.ui.screens.nowplaying.buildLyricsSourceCreditText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -115,5 +117,29 @@ class TuneCloudLyricsTest {
                 true,
             ),
         )
+    }
+
+    @Test
+    fun `splits multi-artist credits like TuneCloud ArtistLinks while protecting comma names`() {
+        val collab = resolveArtistChoices(
+            artistText = "Kai Angel, 9mice",
+            primaryArtistId = "10",
+            knownRefs = listOf(ArtistRef("10", "Kai Angel"), ArtistRef("11", "9mice")),
+        )
+        assertEquals(2, collab.size)
+        assertEquals("10", collab[0].id)
+        assertEquals("Kai Angel", collab[0].name)
+        assertEquals("11", collab[1].id)
+        assertEquals("9mice", collab[1].name)
+
+        val protected = resolveArtistChoices(
+            artistText = "Tyler, The Creator feat. Kali Uchis",
+            primaryArtistId = "20",
+            knownRefs = listOf(ArtistRef("20", "Tyler, The Creator")),
+        )
+        assertEquals(2, protected.size)
+        assertEquals("Tyler, The Creator", protected[0].name)
+        assertEquals("20", protected[0].id)
+        assertEquals("Kali Uchis", protected[1].name)
     }
 }

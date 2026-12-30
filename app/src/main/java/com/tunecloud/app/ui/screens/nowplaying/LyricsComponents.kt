@@ -3,6 +3,7 @@ package com.tunecloud.app.ui.screens.nowplaying
 import android.graphics.Color as AndroidColor
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.Spring
@@ -53,6 +54,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -108,48 +110,63 @@ import kotlin.math.PI
 import kotlin.math.absoluteValue
 import kotlin.math.sin
 
+private class PositionSyncAnchor(
+    var lastReportedPosMs: Long,
+    var anchorPosMs: Long,
+    var anchorNanos: Long,
+)
+
 /**
- * True display-refresh-rate (60/120fps) monotonic position clock interpolated from ExoPlayer's
- * 250ms sync ticks. Reading the returned [State] inside a draw scope avoids recomposition overhead
- * while keeping karaoke sweeps liquid-smooth at 120Hz.
+ * Rock-solid display-refresh-rate (60/120Hz) playback clock.
+ * Never restarts its coroutine on 250ms ExoPlayer ticks (eliminating stutter/flicker),
+ * and only runs a 120Hz frame loop when syllable-level karaoke sweep is actually active.
  */
 @Composable
 internal fun rememberSmoothPositionMs(
     positionMs: Long,
     isPlaying: Boolean,
     songId: String,
+    highFrequency: Boolean,
 ): State<Long> {
     val smoothState = remember(songId) { mutableLongStateOf(positionMs) }
-    val anchorPos = remember(songId) { mutableLongStateOf(positionMs) }
-    val anchorNanos = remember(songId) { mutableLongStateOf(System.nanoTime()) }
+    val anchor = remember(songId) {
+        PositionSyncAnchor(
+            lastReportedPosMs = positionMs,
+            anchorPosMs = positionMs,
+            anchorNanos = System.nanoTime(),
+        )
+    }
 
-    LaunchedEffect(positionMs, isPlaying, songId) {
+    SideEffect {
         val now = System.nanoTime()
-        if (!isPlaying) {
-            anchorPos.longValue = positionMs
-            anchorNanos.longValue = now
+        if (!isPlaying || !highFrequency) {
+            anchor.lastReportedPosMs = positionMs
+            anchor.anchorPosMs = positionMs
+            anchor.anchorNanos = now
             smoothState.longValue = positionMs
-            return@LaunchedEffect
+        } else if (positionMs != anchor.lastReportedPosMs) {
+            anchor.lastReportedPosMs = positionMs
+            val currentEstimated = smoothState.longValue
+            val drift = positionMs - currentEstimated
+            if (drift.absoluteValue > 220L || currentEstimated == 0L) {
+                // Seek or track start: snap immediately
+                anchor.anchorPosMs = positionMs
+                anchor.anchorNanos = now
+                smoothState.longValue = positionMs
+            } else {
+                // Smooth catch-up without backward jump
+                anchor.anchorPosMs = maxOf(currentEstimated, positionMs - 20L)
+                anchor.anchorNanos = now
+            }
         }
+    }
 
-        val currentEstimated = smoothState.longValue
-        val drift = positionMs - currentEstimated
-        if (drift.absoluteValue > 200L || currentEstimated == 0L) {
-            // Seek or initial playback start: snap cleanly
-            anchorPos.longValue = positionMs
-            anchorNanos.longValue = now
-            smoothState.longValue = positionMs
-        } else {
-            // Gentle sync without ugly backward jitter
-            val synced = maxOf(currentEstimated, positionMs - 24L)
-            anchorPos.longValue = synced
-            anchorNanos.longValue = now
-        }
-
-        while (isPlaying) {
+    LaunchedEffect(isPlaying, songId, highFrequency) {
+        if (!isPlaying || !highFrequency) return@LaunchedEffect
+        while (true) {
             withFrameNanos { frameTime ->
-                val elapsedMs = ((frameTime - anchorNanos.longValue) / 1_000_000L).coerceAtLeast(0L)
-                smoothState.longValue = anchorPos.longValue + elapsedMs
+                val elapsedMs = ((frameTime - anchor.anchorNanos) / 1_000_000L).coerceAtLeast(0L)
+                smoothState.longValue = anchor.anchorPosMs + elapsedMs
             }
         }
     }
@@ -182,7 +199,7 @@ private fun deriveLyricsPalette(dynamicColors: DynamicPlayerColors): LyricsPalet
         val bottom = Color(AndroidColor.HSVToColor(floatArrayOf((hue + 24f) % 360f, richSat * 0.72f, 0.10f)))
         val cardStart = Color(AndroidColor.HSVToColor(floatArrayOf(hue, richSat.coerceIn(0.50f, 0.76f), 0.42f)))
         val cardEnd = Color(AndroidColor.HSVToColor(floatArrayOf((hue + 16f) % 360f, richSat * 0.82f, 0.24f)))
-        val glow = Color(AndroidColor.HSVToColor(floatArrayOf(hue, (richSat * 0.55f).coerceAtMost(0.45f), 1.0f)))
+        val glow = Color(AndroidColor.HSVToColor(floatArrayOf(hue, (richSat * 0.50f).coerceAtMost(0.42f), 1.0f)))
         LyricsPaletteSpec(
             isColorful = true,
             backdropTop = top,
@@ -194,7 +211,6 @@ private fun deriveLyricsPalette(dynamicColors: DynamicPlayerColors): LyricsPalet
             accentGlow = glow,
         )
     } else {
-        // Monochrome / dark covers (e.g. HEAVY METAL, I AM MUSIC): crisp cool obsidian-indigo, NEVER muddy brown!
         LyricsPaletteSpec(
             isColorful = false,
             backdropTop = Color(0xFF1F222E),
@@ -272,7 +288,6 @@ internal fun RichLyricsBackdrop(
                     .crossfade(300)
                     .build()
             }
-            // Gently saturated living artwork mist layered over the clean velvet tonal base
             AsyncImage(
                 model = request,
                 contentDescription = null,
@@ -293,7 +308,6 @@ internal fun RichLyricsBackdrop(
             )
         }
 
-        // Balanced soft vignette for high-contrast crisp white typography
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -310,15 +324,16 @@ internal fun RichLyricsBackdrop(
 }
 
 /**
- * True 120fps continuous pixel-level liquid karaoke sweep line.
- * - Uses [CompositingStrategy.Offscreen] + per-visual-line [Brush.horizontalGradient] + [BlendMode.SrcIn]
- * - Zero recomposition per frame (reads [smoothPositionProvider] strictly during draw phase!)
- * - Supports BOTH real syllable timestamps (TuneCloud `richLines` / enhanced LRC) AND smooth line-level sweep.
+ * TuneCloud-faithful lyric line renderer:
+ * - When real syllable/word timings exist (`line.syllables.isNotEmpty()`): silky 120fps liquid
+ *   pixel-by-pixel gradient sweep using [CompositingStrategy.Offscreen] + [BlendMode.SrcIn]
+ *   (strictly WITHOUT [Shadow] in the offscreen layer so there is ZERO rectangular box artifact!).
+ * - When line-synced only (`line.syllables.isEmpty()`): NO fake word-sweep parody! Lights up the
+ *   entire active line cleanly in luminous pure white with soft glow + smooth spring emphasis.
  */
 @Composable
 internal fun KaraokeLyricLine(
     line: LyricLine,
-    lineEndMs: Long,
     isActive: Boolean,
     isPast: Boolean,
     smoothPositionProvider: () -> Long,
@@ -331,19 +346,21 @@ internal fun KaraokeLyricLine(
     overflow: TextOverflow = TextOverflow.Clip,
     onClick: (() -> Unit)? = null,
 ) {
+    val hasRealSyllables = line.syllables.isNotEmpty()
+    val useSyllableSweep = isActive && hasRealSyllables
     var textLayoutResult by remember(line.text, fontSize) { mutableStateOf<TextLayoutResult?>(null) }
 
-    val inactiveAlpha by animateFloatAsState(
+    val lineTextColor by animateColorAsState(
         targetValue = when {
-            isActive -> 1f
-            isPast -> 0.26f
-            else -> 0.44f
+            isActive -> Color.White
+            isPast -> Color.White.copy(alpha = 0.26f)
+            else -> Color.White.copy(alpha = 0.44f)
         },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "lyricInactiveAlpha",
+        animationSpec = tween(durationMillis = 220),
+        label = "lyricLineColor",
     )
 
-    val activeModifier = if (isActive) {
+    val sweepModifier = if (useSyllableSweep) {
         Modifier
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithContent {
@@ -352,106 +369,64 @@ internal fun KaraokeLyricLine(
                 if (layout == null || line.text.isEmpty()) return@drawWithContent
 
                 val posMs = smoothPositionProvider()
-                val featherPx = 28.dp.toPx()
+                val featherPx = 24.dp.toPx()
                 val litColor = Color.White
                 val midColor = Color.White.copy(alpha = 0.72f)
                 val dimColor = Color.White.copy(alpha = 0.34f)
 
                 val syllables = line.syllables
-                if (syllables.isNotEmpty()) {
-                    // Exact syllable-level continuous character cursor
-                    val charCursor: Float = when {
-                        posMs <= syllables.first().startMs -> 0f
-                        posMs >= syllables.last().endMs -> line.text.length.toFloat()
+                val charCursor: Float = when {
+                    posMs <= syllables.first().startMs -> 0f
+                    posMs >= syllables.last().endMs -> line.text.length.toFloat()
+                    else -> {
+                        var cursor = 0f
+                        for (syl in syllables) {
+                            if (posMs >= syl.endMs) {
+                                cursor = syl.endIndex.toFloat()
+                            } else if (posMs >= syl.startMs) {
+                                val dur = (syl.endMs - syl.startMs).coerceAtLeast(1L).toFloat()
+                                val frac = ((posMs - syl.startMs).toFloat() / dur).coerceIn(0f, 1f)
+                                cursor = syl.startIndex + frac * (syl.endIndex - syl.startIndex)
+                                break
+                            } else {
+                                break
+                            }
+                        }
+                        cursor
+                    }
+                }
+
+                for (i in 0 until layout.lineCount) {
+                    val lineStartChar = layout.getLineStart(i)
+                    val lineEndChar = layout.getLineEnd(i, visibleEnd = true)
+                    val top = layout.getLineTop(i)
+                    val bottom = layout.getLineBottom(i)
+                    val left = layout.getLineLeft(i)
+                    val right = layout.getLineRight(i)
+
+                    val sweepX = when {
+                        charCursor <= lineStartChar -> left - featherPx * 1.4f
+                        charCursor >= lineEndChar -> right + featherPx * 1.4f
                         else -> {
-                            var cursor = 0f
-                            for (syl in syllables) {
-                                if (posMs >= syl.endMs) {
-                                    cursor = syl.endIndex.toFloat()
-                                } else if (posMs >= syl.startMs) {
-                                    val dur = (syl.endMs - syl.startMs).coerceAtLeast(1L).toFloat()
-                                    val frac = ((posMs - syl.startMs).toFloat() / dur).coerceIn(0f, 1f)
-                                    cursor = syl.startIndex + frac * (syl.endIndex - syl.startIndex)
-                                    break
-                                } else {
-                                    break
-                                }
-                            }
-                            cursor
+                            val safeIdx = charCursor.toInt()
+                                .coerceIn(lineStartChar, (lineEndChar - 1).coerceAtLeast(lineStartChar))
+                            val fracInChar = (charCursor - safeIdx).coerceIn(0f, 1f)
+                            val box = layout.getBoundingBox(safeIdx)
+                            box.left + fracInChar * (box.right - box.left)
                         }
                     }
 
-                    for (i in 0 until layout.lineCount) {
-                        val lineStartChar = layout.getLineStart(i)
-                        val lineEndChar = layout.getLineEnd(i, visibleEnd = true)
-                        val top = layout.getLineTop(i)
-                        val bottom = layout.getLineBottom(i)
-                        val left = layout.getLineLeft(i)
-                        val right = layout.getLineRight(i)
-
-                        val sweepX = when {
-                            charCursor <= lineStartChar -> left - featherPx * 1.4f
-                            charCursor >= lineEndChar -> right + featherPx * 1.4f
-                            else -> {
-                                val safeIdx = charCursor.toInt()
-                                    .coerceIn(lineStartChar, (lineEndChar - 1).coerceAtLeast(lineStartChar))
-                                val fracInChar = (charCursor - safeIdx).coerceIn(0f, 1f)
-                                val box = layout.getBoundingBox(safeIdx)
-                                box.left + fracInChar * (box.right - box.left)
-                            }
-                        }
-
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(litColor, midColor, dimColor),
-                                startX = sweepX - featherPx,
-                                endX = sweepX + featherPx,
-                                tileMode = TileMode.Clamp,
-                            ),
-                            topLeft = Offset(0f, top),
-                            size = Size(size.width, (bottom - top).coerceAtLeast(1f)),
-                            blendMode = BlendMode.SrcIn,
-                        )
-                    }
-                } else {
-                    // Smooth line-level visual width liquid sweep across all wrapped lines
-                    val rawDur = (lineEndMs - line.startMs).coerceIn(450L, 12_000L)
-                    val vocalDur = (rawDur * 0.88f).coerceAtLeast(400f)
-                    val lineFrac = ((posMs - line.startMs).toFloat() / vocalDur).coerceIn(0f, 1f)
-
-                    var totalWidth = 0f
-                    for (i in 0 until layout.lineCount) {
-                        totalWidth += (layout.getLineRight(i) - layout.getLineLeft(i)).coerceAtLeast(1f)
-                    }
-                    val targetDist = lineFrac * totalWidth
-                    var accWidth = 0f
-
-                    for (i in 0 until layout.lineCount) {
-                        val top = layout.getLineTop(i)
-                        val bottom = layout.getLineBottom(i)
-                        val left = layout.getLineLeft(i)
-                        val right = layout.getLineRight(i)
-                        val lineW = (right - left).coerceAtLeast(1f)
-
-                        val sweepX = when {
-                            targetDist <= accWidth -> left - featherPx * 1.4f
-                            targetDist >= accWidth + lineW -> right + featherPx * 1.4f
-                            else -> left + (targetDist - accWidth)
-                        }
-
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(litColor, midColor, dimColor),
-                                startX = sweepX - featherPx,
-                                endX = sweepX + featherPx,
-                                tileMode = TileMode.Clamp,
-                            ),
-                            topLeft = Offset(0f, top),
-                            size = Size(size.width, (bottom - top).coerceAtLeast(1f)),
-                            blendMode = BlendMode.SrcIn,
-                        )
-                        accWidth += lineW
-                    }
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(litColor, midColor, dimColor),
+                            startX = sweepX - featherPx,
+                            endX = sweepX + featherPx,
+                            tileMode = TileMode.Clamp,
+                        ),
+                        topLeft = Offset(0f, top),
+                        size = Size(size.width, (bottom - top).coerceAtLeast(1f)),
+                        blendMode = BlendMode.SrcIn,
+                    )
                 }
             }
     } else {
@@ -467,21 +442,22 @@ internal fun KaraokeLyricLine(
             fontWeight = FontWeight.ExtraBold,
             fontStyle = fontStyle,
             letterSpacing = (-0.35).sp,
-            shadow = if (isActive) {
+            // Soft luminous glow ONLY for non-offscreen active lines (never combined with SrcIn!)
+            shadow = if (isActive && !useSyllableSweep) {
                 Shadow(
                     color = accentGlow.copy(alpha = 0.28f),
                     offset = Offset.Zero,
-                    blurRadius = 18f,
+                    blurRadius = 16f,
                 )
             } else {
                 null
             },
         ),
-        color = if (isActive) Color.White else Color.White.copy(alpha = inactiveAlpha),
+        color = if (useSyllableSweep) Color.White else lineTextColor,
         maxLines = maxLines,
         overflow = overflow,
         modifier = modifier
-            .then(activeModifier)
+            .then(sweepModifier)
             .then(
                 if (onClick != null) {
                     Modifier
@@ -495,16 +471,13 @@ internal fun KaraokeLyricLine(
 }
 
 /**
- * Vibrant Spotify / TuneCloud Live Lyrics Preview Card below Now Playing:
- * - Rich artwork-derived jewel-tone gradient card (crisp obsidian-slate on dark/B&W covers)
- * - Live 120fps karaoke wipe right on the active line + smooth vertical rolling transition
+ * Vibrant Spotify / TuneCloud Live Lyrics Preview Card below Now Playing.
  */
 @Composable
 internal fun SpotifyLyricsPreviewCard(
     song: Song,
     lyricsState: LyricsUiState,
     positionMs: Long,
-    durationMs: Long,
     isPlaying: Boolean,
     dynamicColors: DynamicPlayerColors,
     onExpand: () -> Unit,
@@ -513,10 +486,14 @@ internal fun SpotifyLyricsPreviewCard(
     val palette = remember(dynamicColors.orbPrimary, dynamicColors.hasArtworkTint) {
         deriveLyricsPalette(dynamicColors)
     }
+    val hasAnySyllables = remember(lyricsState.lyrics) {
+        (lyricsState.lyrics as? Lyrics.Synced)?.lines?.any { it.syllables.isNotEmpty() } == true
+    }
     val smoothPosState = rememberSmoothPositionMs(
         positionMs = positionMs,
         isPlaying = isPlaying,
         songId = song.id,
+        highFrequency = hasAnySyllables,
     )
 
     val sourceBadge = remember(lyricsState.lyrics) {
@@ -633,12 +610,7 @@ internal fun SpotifyLyricsPreviewCard(
                             val previewLines = lines.subList(startIdx, (startIdx + 3).coerceAtMost(lines.size))
                             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                                 previewLines.forEachIndexed { offset, line ->
-                                    val absoluteIdx = startIdx + offset
                                     val isCurrent = offset == 0
-                                    val endMs = line.endMs
-                                        ?: lines.getOrNull(absoluteIdx + 1)?.startMs
-                                        ?: durationMs.coerceAtLeast(line.startMs + 3_000L)
-
                                     if (line.text.isBlank()) {
                                         if (isCurrent) {
                                             InterludeWaitingDots(color = Color.White)
@@ -646,7 +618,6 @@ internal fun SpotifyLyricsPreviewCard(
                                     } else {
                                         KaraokeLyricLine(
                                             line = line,
-                                            lineEndMs = endMs,
                                             isActive = isCurrent,
                                             isPast = false,
                                             smoothPositionProvider = { smoothPosState.value },
@@ -684,11 +655,7 @@ internal fun SpotifyLyricsPreviewCard(
 }
 
 /**
- * Full-screen TuneCloud + Spicy Lyrics + Apple Music karaoke lyrics view:
- * - True 120fps liquid pixel-by-pixel gradient sweep (syllable-accurate when TuneCloud provides `richLines` / enhanced LRC)
- * - Crisp, razor-sharp typography (NO smudged blur soup!) with left-anchored spring scale
- * - Background vocals (`richLines.background`) rendered softly below main lines
- * - TuneCloud-identical credits footer at the very bottom (`Written by ...` + `Lyrics via ...`)
+ * Full-screen TuneCloud + Spicy Lyrics + Apple Music karaoke lyrics view.
  */
 @Composable
 internal fun SpicyKaraokeLyricsScreen(
@@ -707,14 +674,17 @@ internal fun SpicyKaraokeLyricsScreen(
     val palette = remember(dynamicColors.orbPrimary, dynamicColors.hasArtworkTint) {
         deriveLyricsPalette(dynamicColors)
     }
+    val hasAnySyllables = remember(lyricsState.lyrics) {
+        (lyricsState.lyrics as? Lyrics.Synced)?.lines?.any { it.syllables.isNotEmpty() } == true
+    }
     val smoothPosState = rememberSmoothPositionMs(
         positionMs = playback.positionMs,
         isPlaying = playback.isPlaying,
         songId = song.id,
+        highFrequency = hasAnySyllables,
     )
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Sleek header with mini cover, title/artist, and crisp close pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -858,10 +828,6 @@ internal fun SpicyKaraokeLyricsScreen(
                                     InterludeWaitingDots(color = Color.White)
                                 }
                             } else {
-                                val lineEndMs = line.endMs
-                                    ?: lines.getOrNull(index + 1)?.startMs
-                                    ?: playback.durationMs.coerceAtLeast(line.startMs + 3_500L)
-
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -875,7 +841,6 @@ internal fun SpicyKaraokeLyricsScreen(
                                 ) {
                                     KaraokeLyricLine(
                                         line = line,
-                                        lineEndMs = lineEndMs,
                                         isActive = isActive,
                                         isPast = isPast,
                                         smoothPositionProvider = { smoothPosState.value },
@@ -893,7 +858,6 @@ internal fun SpicyKaraokeLyricsScreen(
                                             if (bg.text.isNotBlank()) {
                                                 KaraokeLyricLine(
                                                     line = bg,
-                                                    lineEndMs = bg.endMs ?: lineEndMs,
                                                     isActive = isActive,
                                                     isPast = isPast,
                                                     smoothPositionProvider = { smoothPosState.value },
@@ -911,7 +875,6 @@ internal fun SpicyKaraokeLyricsScreen(
                             }
                         }
 
-                        // TuneCloud lyrics credits footer right at the bottom
                         item(key = "lyrics_credits_footer") {
                             LyricsCreditsFooter(
                                 attribution = synced.attribution,
@@ -962,7 +925,6 @@ internal fun SpicyKaraokeLyricsScreen(
             }
         }
 
-        // Sleek bottom transport bar right inside lyrics
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1021,9 +983,6 @@ internal fun SpicyKaraokeLyricsScreen(
     }
 }
 
-/**
- * TuneCloud-faithful lyrics credits footer shown at the very bottom of the lyrics scroll.
- */
 @Composable
 private fun LyricsCreditsFooter(
     attribution: LyricsAttribution?,

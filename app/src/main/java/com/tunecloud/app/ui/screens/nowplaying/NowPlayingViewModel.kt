@@ -2,7 +2,9 @@ package com.tunecloud.app.ui.screens.nowplaying
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.domain.model.ArtistRef
 import com.tunecloud.app.domain.model.Lyrics
+import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -27,6 +30,11 @@ data class LyricsUiState(
     val lyrics: Lyrics = Lyrics.Empty,
 )
 
+data class MotionCoverUiState(
+    val albumId: String? = null,
+    val info: MotionCoverInfo? = null,
+)
+
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class NowPlayingViewModel @Inject constructor(
@@ -37,6 +45,9 @@ class NowPlayingViewModel @Inject constructor(
 
     private val _lyricsState = MutableStateFlow(LyricsUiState())
     val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
+
+    private val _motionCoverState = MutableStateFlow(MotionCoverUiState())
+    val motionCoverState: StateFlow<MotionCoverUiState> = _motionCoverState.asStateFlow()
 
     private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
     val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
@@ -60,11 +71,40 @@ class NowPlayingViewModel @Inject constructor(
                     }
                 }
         }
+        viewModelScope.launch {
+            playerController.state
+                .map { it.currentSong?.albumId }
+                .distinctUntilChanged()
+                .debounce(260L)
+                .collectLatest { albumId ->
+                    if (albumId.isNullOrBlank()) {
+                        _motionCoverState.value = MotionCoverUiState()
+                    } else {
+                        val info = libraryRepository.getAlbumMotionCover(albumId)
+                        if (playerController.state.value.currentSong?.albumId == albumId) {
+                            _motionCoverState.value = MotionCoverUiState(albumId = albumId, info = info)
+                        }
+                    }
+                }
+        }
         refreshPlaylists()
     }
 
     fun coverUrl(coverArtId: String?, size: Int = 900): String? =
         authRepository.buildCoverArtUrl(coverArtId, size)
+
+    fun resolveArtistAndOpen(ref: ArtistRef, onOpenArtist: (String) -> Unit) {
+        if (!ref.id.isNullOrBlank()) {
+            onOpenArtist(ref.id)
+            return
+        }
+        viewModelScope.launch {
+            val resolved = libraryRepository.resolveArtistIdByName(ref.name)
+            if (!resolved.isNullOrBlank()) {
+                onOpenArtist(resolved)
+            }
+        }
+    }
 
     fun refreshPlaylists() {
         viewModelScope.launch {

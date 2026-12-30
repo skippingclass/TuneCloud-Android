@@ -12,6 +12,7 @@ import com.tunecloud.app.domain.model.ArtistInfo
 import com.tunecloud.app.domain.model.LyricLine
 import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.LyricsAttribution
+import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.RemotePlayQueue
 import com.tunecloud.app.domain.model.ScanStatus
@@ -39,11 +40,18 @@ class LibraryRepositoryImpl @Inject constructor(
         }
 
     override suspend fun getArtists(): Result<List<Artist>> = runCatching {
+        // Prefer TuneCloud's clean /api/artists endpoint (filters out composer/writer credits & unsplit multi-artist strings)
+        val cleanTuneCloud = runCatching { tuneCloudLyricsClient.fetchCleanArtists() }.getOrNull()
+        if (!cleanTuneCloud.isNullOrEmpty()) {
+            return@runCatching cleanTuneCloud
+        }
+
         api.getArtists()
             .requireOk()
             .artists?.index.orEmpty()
             .flatMap { it.artist }
             .map { it.toDomain() }
+            .filter { it.name.isNotBlank() && !it.name.contains(';') }
     }
 
     override suspend fun getArtist(id: String): Result<Artist> = runCatching {
@@ -216,6 +224,25 @@ class LibraryRepositoryImpl @Inject constructor(
             attribution = LyricsAttribution(source = "Subsonic"),
         )
     }
+
+    override suspend fun resolveArtistIdByName(name: String): String? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val fromTuneCloud = runCatching { tuneCloudLyricsClient.findArtistIdByName(clean) }.getOrNull()
+        if (!fromTuneCloud.isNullOrBlank()) return fromTuneCloud
+
+        // Fallback for non-TuneCloud servers: OpenSubsonic search3 exact/first match
+        val searched = runCatching {
+            api.search3(query = clean, artistCount = 8, albumCount = 0, songCount = 0)
+                .requireOk()
+                .searchResult3?.artist.orEmpty()
+        }.getOrDefault(emptyList())
+        return searched.firstOrNull { it.name.equals(clean, ignoreCase = true) }?.id
+            ?: searched.firstOrNull()?.id
+    }
+
+    override suspend fun getAlbumMotionCover(albumId: String): MotionCoverInfo? =
+        runCatching { tuneCloudLyricsClient.fetchAlbumMotionCover(albumId) }.getOrNull()
 
     override suspend fun scrobble(songId: String, submission: Boolean): Result<Unit> = runCatching {
         api.scrobble(id = songId, submission = submission).requireOk()

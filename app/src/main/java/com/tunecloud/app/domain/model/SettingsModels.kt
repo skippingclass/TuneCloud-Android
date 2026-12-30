@@ -98,4 +98,5 @@ data class UserSettings(
     val navBarStyle: NavBarStyle = NavBarStyle.FLOATING_PILL,
     val liquidAmbienceEnabled: Boolean = true,
     val showLyricsPreviewCard: Boolean = true,
+    val animatedCoversEnabled: Boolean = true,
 )

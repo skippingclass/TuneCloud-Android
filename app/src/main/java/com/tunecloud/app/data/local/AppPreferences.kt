@@ -50,6 +50,7 @@ class AppPreferences @Inject constructor(
         val NAV_BAR_STYLE = stringPreferencesKey("design_nav_bar_style")
         val LIQUID_AMBIENCE = booleanPreferencesKey("design_liquid_ambience")
         val LYRICS_PREVIEW_CARD = booleanPreferencesKey("design_lyrics_preview_card")
+        val ANIMATED_COVERS = booleanPreferencesKey("design_animated_covers")
     }
 
     val serverConfig: Flow<ServerConfig?> = context.dataStore.data.map { prefs ->
@@ -77,6 +78,7 @@ class AppPreferences @Inject constructor(
             navBarStyle = NavBarStyle.FLOATING_PILL,
             liquidAmbienceEnabled = prefs[Keys.LIQUID_AMBIENCE] ?: true,
             showLyricsPreviewCard = prefs[Keys.LYRICS_PREVIEW_CARD] ?: true,
+            animatedCoversEnabled = prefs[Keys.ANIMATED_COVERS] ?: true,
         )
     }
 
@@ -145,6 +147,10 @@ class AppPreferences @Inject constructor(
 
     suspend fun setShowLyricsPreviewCard(enabled: Boolean) {
         context.dataStore.edit { it[Keys.LYRICS_PREVIEW_CARD] = enabled }
+    }
+
+    suspend fun setAnimatedCoversEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ANIMATED_COVERS] = enabled }
     }
 
     private inline fun <reified T : Enum<T>> Preferences.enumOrDefault(

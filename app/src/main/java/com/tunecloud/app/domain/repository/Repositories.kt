@@ -7,6 +7,7 @@ import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.ArtistInfo
 import com.tunecloud.app.domain.model.GridDensity
 import com.tunecloud.app.domain.model.Lyrics
+import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.NavBarStyle
 import com.tunecloud.app.domain.model.NowPlayingStyle
 import com.tunecloud.app.domain.model.Playlist
@@ -60,6 +61,8 @@ interface LibraryRepository {
     suspend fun deletePlaylist(playlistId: String): Result<Unit>
 
     suspend fun getLyrics(song: Song): Result<Lyrics>
+    suspend fun resolveArtistIdByName(name: String): String?
+    suspend fun getAlbumMotionCover(albumId: String): MotionCoverInfo?
     suspend fun scrobble(songId: String, submission: Boolean): Result<Unit>
 
     suspend fun savePlayQueue(songIds: List<String>, currentId: String?, positionMs: Long): Result<Unit>
@@ -89,4 +92,5 @@ interface SettingsRepository {
     suspend fun setNavBarStyle(style: NavBarStyle)
     suspend fun setLiquidAmbienceEnabled(enabled: Boolean)
     suspend fun setShowLyricsPreviewCard(enabled: Boolean)
+    suspend fun setAnimatedCoversEnabled(enabled: Boolean)
 }

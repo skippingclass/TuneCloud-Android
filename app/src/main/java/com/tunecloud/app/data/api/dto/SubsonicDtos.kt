@@ -3,6 +3,7 @@ package com.tunecloud.app.data.api.dto
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.ArtistInfo
+import com.tunecloud.app.domain.model.ArtistRef
 import com.tunecloud.app.domain.model.AudioQuality
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.RemotePlayQueue
@@ -100,6 +101,15 @@ data class AlbumList2Dto(
 )
 
 @Serializable
+data class ArtistRefDto(
+    val id: String? = null,
+    val name: String = "",
+) {
+    fun toDomain(): ArtistRef? =
+        name.trim().takeIf { it.isNotEmpty() }?.let { ArtistRef(id = id?.takeIf { s -> s.isNotBlank() }, name = it) }
+}
+
+@Serializable
 data class AlbumDto(
     val id: String,
     val name: String? = null,
@@ -107,6 +117,7 @@ data class AlbumDto(
     val artist: String = "",
     val displayArtist: String? = null,
     val artistId: String? = null,
+    val artists: List<ArtistRefDto> = emptyList(),
     val year: Int? = null,
     val genre: String? = null,
     val songCount: Int = 0,
@@ -121,6 +132,7 @@ data class AlbumDto(
         title = title ?: name ?: "Без названия",
         artist = displayArtist ?: artist,
         artistId = artistId,
+        artists = artists.mapNotNull { it.toDomain() },
         year = year,
         genre = genre,
         songCount = if (songCount > 0) songCount else song.size,
@@ -144,6 +156,7 @@ data class SongDto(
     val artist: String = "",
     val displayArtist: String? = null,
     val artistId: String? = null,
+    val artists: List<ArtistRefDto> = emptyList(),
     val album: String = "",
     val albumId: String? = null,
     val track: Int? = null,
@@ -167,6 +180,7 @@ data class SongDto(
         title = title,
         artist = displayArtist ?: artist,
         artistId = artistId,
+        artists = artists.mapNotNull { it.toDomain() },
         album = album,
         albumId = albumId,
         trackNumber = track,

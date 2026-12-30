@@ -129,6 +129,7 @@ class SettingsViewModel @Inject constructor(
     fun setNavBarStyle(style: NavBarStyle) = viewModelScope.launch { settingsRepository.setNavBarStyle(style) }
     fun setLiquidAmbienceEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepository.setLiquidAmbienceEnabled(enabled) }
     fun setShowLyricsPreviewCard(enabled: Boolean) = viewModelScope.launch { settingsRepository.setShowLyricsPreviewCard(enabled) }
+    fun setAnimatedCoversEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepository.setAnimatedCoversEnabled(enabled) }
 
     fun clearAudioCache() {
         viewModelScope.launch {
@@ -313,6 +314,13 @@ fun SettingsScreen(
                     subtitle = "Живая карточка синхро-текста при скролле вниз",
                     checked = s.showLyricsPreviewCard,
                     onCheckedChange = viewModel::setShowLyricsPreviewCard,
+                )
+                Spacer(Modifier.height(8.dp))
+                DesignSwitchRow(
+                    title = "Анимированные обложки Apple Music",
+                    subtitle = "Живые видео-обложки альбомов из TuneCloud",
+                    checked = s.animatedCoversEnabled,
+                    onCheckedChange = viewModel::setAnimatedCoversEnabled,
                 )
             }
         }

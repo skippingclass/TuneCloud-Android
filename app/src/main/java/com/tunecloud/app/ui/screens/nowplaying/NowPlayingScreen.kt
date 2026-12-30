@@ -97,13 +97,17 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.tunecloud.app.domain.model.ArtistRef
 import com.tunecloud.app.domain.model.Lyrics
+import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.SeekBarStyle
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.player.PlaybackUiState
 import com.tunecloud.app.player.RepeatMode
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
+import com.tunecloud.app.ui.components.AnimatedCoverArtwork
 import com.tunecloud.app.ui.components.AnimatedEqBars
+import com.tunecloud.app.ui.components.ArtistPickerBottomSheet
 import com.tunecloud.app.ui.components.ArtworkFallback
 import com.tunecloud.app.ui.components.AudioQualityPill
 import com.tunecloud.app.ui.components.CoverArtwork
@@ -112,6 +116,7 @@ import com.tunecloud.app.ui.components.LiquidAmbientBackground
 import com.tunecloud.app.ui.components.MorphingPlayPauseButton
 import com.tunecloud.app.ui.components.PlayerSeekBar
 import com.tunecloud.app.ui.components.formatDurationMs
+import com.tunecloud.app.ui.components.resolveArtistChoices
 import com.tunecloud.app.ui.theme.DynamicPlayerColors
 import com.tunecloud.app.ui.theme.LocalDesignSettings
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -140,12 +145,14 @@ fun NowPlayingScreen(
 ) {
     val playback by viewModel.playerController.state.collectAsStateWithLifecycle()
     val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+    val motionCoverState by viewModel.motionCoverState.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val design = LocalDesignSettings.current
     val song = playback.currentSong ?: return
 
     var mode by remember { mutableStateOf(NowPlayingMode.ARTWORK) }
     var activeSheet by remember { mutableStateOf(ActiveNowPlayingSheet.NONE) }
+    var artistPickerChoices by remember { mutableStateOf<List<ArtistRef>?>(null) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var dismissDragY by remember { mutableFloatStateOf(0f) }
@@ -289,8 +296,12 @@ fun NowPlayingScreen(
             ) { currentMode ->
                 when (currentMode) {
                     NowPlayingMode.ARTWORK -> {
+                        val activeMotion = motionCoverState.info?.takeIf {
+                            motionCoverState.albumId == song.albumId
+                        }
                         EditorialArtworkPlayer(
                             showLyricsPreviewCard = design.showLyricsPreviewCard,
+                            animatedCoversEnabled = design.animatedCoversEnabled,
                             seekBarStyle = design.seekBarStyle,
                             song = song,
                             queue = queue,
@@ -299,6 +310,7 @@ fun NowPlayingScreen(
                             playback = playback,
                             progress = progress,
                             lyricsState = lyricsState,
+                            motionCover = activeMotion,
                             dynamicColors = dynamicColors,
                             coverUrlProvider = { id, sz -> viewModel.coverUrl(id, sz) },
                             sharedTransitionScope = sharedTransitionScope,
@@ -321,9 +333,25 @@ fun NowPlayingScreen(
                                 onCollapse()
                                 onOpenAlbum(id)
                             },
-                            onOpenArtist = { id ->
-                                onCollapse()
-                                onOpenArtist(id)
+                            onTapArtists = {
+                                val choices = resolveArtistChoices(
+                                    artistText = song.artist,
+                                    primaryArtistId = song.artistId,
+                                    knownRefs = song.artists,
+                                )
+                                when {
+                                    choices.size > 1 -> artistPickerChoices = choices
+                                    choices.size == 1 -> {
+                                        viewModel.resolveArtistAndOpen(choices.first()) { artistId ->
+                                            onCollapse()
+                                            onOpenArtist(artistId)
+                                        }
+                                    }
+                                    !song.artistId.isNullOrBlank() -> {
+                                        onCollapse()
+                                        onOpenArtist(song.artistId)
+                                    }
+                                }
                             },
                         )
                     }
@@ -376,6 +404,20 @@ fun NowPlayingScreen(
         )
     }
 
+    artistPickerChoices?.let { choices ->
+        ArtistPickerBottomSheet(
+            artists = choices,
+            coverUrlProvider = { viewModel.coverUrl(it, 240) },
+            onSelect = { ref ->
+                viewModel.resolveArtistAndOpen(ref) { artistId ->
+                    onCollapse()
+                    onOpenArtist(artistId)
+                }
+            },
+            onDismiss = { artistPickerChoices = null },
+        )
+    }
+
     if (showAddToPlaylist) {
         AddToPlaylistDialog(
             playlists = playlists,
@@ -419,6 +461,7 @@ fun NowPlayingScreen(
 @Composable
 private fun EditorialArtworkPlayer(
     showLyricsPreviewCard: Boolean,
+    animatedCoversEnabled: Boolean,
     seekBarStyle: SeekBarStyle,
     song: Song,
     queue: List<Song>,
@@ -427,6 +470,7 @@ private fun EditorialArtworkPlayer(
     playback: PlaybackUiState,
     progress: Float,
     lyricsState: LyricsUiState,
+    motionCover: MotionCoverInfo?,
     dynamicColors: DynamicPlayerColors,
     coverUrlProvider: (String?, Int) -> String?,
     sharedTransitionScope: SharedTransitionScope,
@@ -444,7 +488,7 @@ private fun EditorialArtworkPlayer(
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenAlbum: (String) -> Unit,
-    onOpenArtist: (String) -> Unit,
+    onTapArtists: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
 
@@ -482,25 +526,22 @@ private fun EditorialArtworkPlayer(
                         )
                     }
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
                             .padding(horizontal = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable(enabled = !song.albumId.isNullOrBlank()) {
                                 song.albumId?.let(onOpenAlbum)
-                            },
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                     ) {
-                        Text(
-                            text = "СЕЙЧАС ИГРАЕТ",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = dynamicColors.onSurfaceVariant.copy(alpha = 0.78f),
-                        )
                         if (song.album.isNotBlank()) {
                             Text(
                                 text = song.album,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = dynamicColors.onSurface,
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = dynamicColors.onSurfaceVariant.copy(alpha = 0.88f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -569,15 +610,30 @@ private fun EditorialArtworkPlayer(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            CoverArtwork(
-                                coverArtId = pageSong.coverArtId,
-                                coverArtUrl = coverUrlProvider(pageSong.coverArtId, 1000),
-                                contentDescription = pageSong.title,
-                                shape = RoundedCornerShape(22.dp),
-                                sizePx = 1000,
-                                fallback = ArtworkFallback.SONG,
-                                modifier = artModifier.shadow(28.dp, RoundedCornerShape(22.dp)),
-                            )
+                            if (page == safeIndex) {
+                                AnimatedCoverArtwork(
+                                    coverArtId = pageSong.coverArtId,
+                                    coverArtUrl = coverUrlProvider(pageSong.coverArtId, 1000),
+                                    contentDescription = pageSong.title,
+                                    motionCover = motionCover,
+                                    enabled = animatedCoversEnabled,
+                                    paused = !playback.isPlaying || pagerState.isScrollInProgress,
+                                    shape = RoundedCornerShape(22.dp),
+                                    sizePx = 1000,
+                                    fallback = ArtworkFallback.SONG,
+                                    modifier = artModifier.shadow(28.dp, RoundedCornerShape(22.dp)),
+                                )
+                            } else {
+                                CoverArtwork(
+                                    coverArtId = pageSong.coverArtId,
+                                    coverArtUrl = coverUrlProvider(pageSong.coverArtId, 1000),
+                                    contentDescription = pageSong.title,
+                                    shape = RoundedCornerShape(22.dp),
+                                    sizePx = 1000,
+                                    fallback = ArtworkFallback.SONG,
+                                    modifier = artModifier.shadow(28.dp, RoundedCornerShape(22.dp)),
+                                )
+                            }
                         }
                     }
                 }
@@ -620,9 +676,10 @@ private fun EditorialArtworkPlayer(
                                     color = dynamicColors.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable(enabled = !song.artistId.isNullOrBlank()) {
-                                        song.artistId?.let(onOpenArtist)
-                                    },
+                                    modifier = Modifier.clickable(
+                                        enabled = song.artist.isNotBlank() || !song.artistId.isNullOrBlank(),
+                                        onClick = onTapArtists,
+                                    ),
                                 )
                                 if (song.album.isNotBlank()) {
                                     Text(
@@ -834,7 +891,6 @@ private fun EditorialArtworkPlayer(
                     song = song,
                     lyricsState = lyricsState,
                     positionMs = playback.positionMs,
-                    durationMs = playback.durationMs,
                     isPlaying = playback.isPlaying,
                     dynamicColors = dynamicColors,
                     onExpand = onOpenLyrics,

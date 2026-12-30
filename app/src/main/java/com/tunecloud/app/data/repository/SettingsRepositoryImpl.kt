@@ -58,4 +58,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setShowLyricsPreviewCard(enabled: Boolean) =
         preferences.setShowLyricsPreviewCard(enabled)
+
+    override suspend fun setAnimatedCoversEnabled(enabled: Boolean) =
+        preferences.setAnimatedCoversEnabled(enabled)
 }

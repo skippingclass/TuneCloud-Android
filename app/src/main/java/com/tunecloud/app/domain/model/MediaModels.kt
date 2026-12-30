@@ -44,11 +44,22 @@ data class AudioQuality(
     }
 }
 
+data class ArtistRef(
+    val id: String? = null,
+    val name: String,
+)
+
+data class MotionCoverInfo(
+    val videoUrl: String,
+    val authToken: String? = null,
+)
+
 data class Song(
     val id: String,
     val title: String,
     val artist: String,
     val artistId: String? = null,
+    val artists: List<ArtistRef> = emptyList(),
     val album: String = "",
     val albumId: String? = null,
     val trackNumber: Int? = null,
@@ -70,6 +81,7 @@ data class Album(
     val title: String,
     val artist: String,
     val artistId: String? = null,
+    val artists: List<ArtistRef> = emptyList(),
     val year: Int? = null,
     val genre: String? = null,
     val songCount: Int = 0,

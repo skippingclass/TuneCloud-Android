@@ -49,19 +49,24 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.tunecloud.app.domain.model.Album
+import com.tunecloud.app.domain.model.ArtistRef
+import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
+import com.tunecloud.app.ui.components.AnimatedCoverArtwork
+import com.tunecloud.app.ui.components.ArtistPickerBottomSheet
 import com.tunecloud.app.ui.components.AudioQualityPill
-import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.HeartBurstButton
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
 import com.tunecloud.app.ui.components.formatDurationSec
+import com.tunecloud.app.ui.components.resolveArtistChoices
+import com.tunecloud.app.ui.theme.LocalDesignSettings
 import com.tunecloud.app.ui.theme.rememberDynamicPlayerColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,6 +79,7 @@ import javax.inject.Inject
 data class AlbumDetailUiState(
     val isLoading: Boolean = true,
     val album: Album? = null,
+    val motionCover: MotionCoverInfo? = null,
     val playlists: List<Playlist> = emptyList(),
     val error: String? = null,
 )
@@ -92,14 +98,28 @@ class AlbumDetailViewModel @Inject constructor(
 
     fun load(albumId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            _uiState.update { it.copy(isLoading = true, motionCover = null, error = null) }
             libraryRepository.getAlbum(albumId).fold(
                 onSuccess = { album -> _uiState.update { it.copy(album = album, isLoading = false) } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
             )
+            launch {
+                val motion = libraryRepository.getAlbumMotionCover(albumId)
+                _uiState.update { it.copy(motionCover = motion) }
+            }
             libraryRepository.getPlaylists().onSuccess { pls ->
                 _uiState.update { it.copy(playlists = pls) }
             }
+        }
+    }
+
+    fun resolveArtistAndOpen(ref: ArtistRef, onOpenArtist: (String) -> Unit) {
+        if (!ref.id.isNullOrBlank()) {
+            onOpenArtist(ref.id)
+            return
+        }
+        viewModelScope.launch {
+            libraryRepository.resolveArtistIdByName(ref.name)?.let(onOpenArtist)
         }
     }
 
@@ -154,8 +174,10 @@ fun AlbumDetailScreen(
 
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playback by viewModel.playerController.state.collectAsStateWithLifecycle()
+    val design = LocalDesignSettings.current
     var activeSongMenu by remember { mutableStateOf<Song?>(null) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
+    var artistPickerChoices by remember { mutableStateOf<List<ArtistRef>?>(null) }
 
     val album = state.album
     val artColors = rememberDynamicPlayerColors(
@@ -236,10 +258,13 @@ fun AlbumDetailScreen(
                         border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
                         modifier = Modifier.shadow(22.dp, RoundedCornerShape(24.dp)),
                     ) {
-                        CoverArtwork(
+                        AnimatedCoverArtwork(
                             coverArtId = album.coverArtId,
                             coverArtUrl = viewModel.coverUrl(album.coverArtId, 900),
                             contentDescription = album.title,
+                            motionCover = state.motionCover,
+                            enabled = design.animatedCoversEnabled,
+                            paused = false,
                             shape = RoundedCornerShape(24.dp),
                             sizePx = 900,
                             modifier = Modifier.size(228.dp),
@@ -262,8 +287,17 @@ fun AlbumDetailScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = artColors.accent,
                         modifier = Modifier
-                            .clickable(enabled = !album.artistId.isNullOrBlank()) {
-                                album.artistId?.let(onOpenArtist)
+                            .clickable(enabled = album.artist.isNotBlank() || !album.artistId.isNullOrBlank()) {
+                                val choices = resolveArtistChoices(
+                                    artistText = album.artist,
+                                    primaryArtistId = album.artistId,
+                                    knownRefs = album.artists,
+                                )
+                                when {
+                                    choices.size > 1 -> artistPickerChoices = choices
+                                    choices.size == 1 -> viewModel.resolveArtistAndOpen(choices.first(), onOpenArtist)
+                                    !album.artistId.isNullOrBlank() -> onOpenArtist(album.artistId)
+                                }
                             }
                             .padding(horizontal = 12.dp, vertical = 2.dp),
                     )
@@ -359,6 +393,15 @@ fun AlbumDetailScreen(
                 )
             }
         }
+    }
+
+    artistPickerChoices?.let { choices ->
+        ArtistPickerBottomSheet(
+            artists = choices,
+            coverUrlProvider = { viewModel.coverUrl(it, 240) },
+            onSelect = { ref -> viewModel.resolveArtistAndOpen(ref, onOpenArtist) },
+            onDismiss = { artistPickerChoices = null },
+        )
     }
 
     activeSongMenu?.let { song ->
