@@ -1,6 +1,7 @@
 package com.tunecloud.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,22 +17,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +56,7 @@ import com.tunecloud.app.domain.model.AudioQuality
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.model.StreamQuality
+import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import java.util.Locale
 
 fun formatDurationMs(ms: Long): String {
@@ -85,6 +86,66 @@ fun formatBytes(bytes: Long): String {
 }
 
 @Composable
+fun SectionHeaderRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        if (actionLabel != null && onActionClick != null) {
+            Surface(
+                onClick = onActionClick,
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = actionLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun AudioQualityPill(
     quality: AudioQuality,
     streamQuality: StreamQuality = StreamQuality.ORIGINAL,
@@ -98,10 +159,10 @@ fun AudioQualityPill(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = if (highlight) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.08f),
+        color = if (highlight) accentColor.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.07f),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (highlight) accentColor.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
+            width = 0.8.dp,
+            color = if (highlight) accentColor.copy(alpha = 0.38f) else Color.White.copy(alpha = 0.12f),
         ),
     ) {
         Row(
@@ -114,13 +175,13 @@ fun AudioQualityPill(
                     imageVector = Icons.Rounded.HighQuality,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(13.dp),
                 )
             }
             Text(
                 text = badgeText,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (highlight) accentColor else Color.White.copy(alpha = 0.82f),
+                color = if (highlight) accentColor else Color.White.copy(alpha = 0.80f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -136,22 +197,28 @@ fun AlbumCard(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
+    val hairline = LocalHairlineBorder.current
     Column(
         modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick)
-            .padding(4.dp),
+            .expressiveClickable(pressedScale = 0.95f, onClick = onClick)
+            .padding(2.dp),
     ) {
-        CoverArtwork(
-            coverArtId = album.coverArtId,
-            coverArtUrl = coverUrl,
-            contentDescription = album.title,
-            shape = if (compact) MaterialTheme.shapes.small else MaterialTheme.shapes.medium,
-            sizePx = if (compact) 360 else 500,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f),
-        )
+        Surface(
+            shape = if (compact) RoundedCornerShape(14.dp) else RoundedCornerShape(18.dp),
+            border = BorderStroke(0.8.dp, hairline),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+        ) {
+            CoverArtwork(
+                coverArtId = album.coverArtId,
+                coverArtUrl = coverUrl,
+                contentDescription = album.title,
+                shape = if (compact) RoundedCornerShape(14.dp) else RoundedCornerShape(18.dp),
+                sizePx = if (compact) 360 else 500,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1f),
+            )
+        }
         Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
         Text(
             text = album.title,
@@ -180,92 +247,130 @@ fun ArtistRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val hairline = LocalHairlineBorder.current
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .expressiveClickable(pressedScale = 0.98f, onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(0.8.dp, hairline),
     ) {
-        CoverArtwork(
-            coverArtId = artist.coverArtId,
-            coverArtUrl = coverUrl,
-            contentDescription = artist.name,
-            shape = CircleShape,
-            sizePx = 240,
-            fallback = ArtworkFallback.ARTIST,
-            modifier = Modifier.size(52.dp),
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = artist.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CoverArtwork(
+                coverArtId = artist.coverArtId,
+                coverArtUrl = coverUrl,
+                contentDescription = artist.name,
+                shape = CircleShape,
+                sizePx = 240,
+                fallback = ArtworkFallback.ARTIST,
+                modifier = Modifier.size(48.dp),
             )
-            if (artist.albumCount > 0) {
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = "${artist.albumCount} альб.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = artist.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                if (artist.albumCount > 0) {
+                    Text(
+                        text = "${artist.albumCount} альб.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * Namida-inspired tonal rounded card row with live EQ animation, lossless tag,
+ * tabular duration, and optional inline heart toggle.
+ */
 @Composable
 fun SongListRow(
     song: Song,
     coverUrl: String?,
     isCurrent: Boolean,
+    isPlaying: Boolean = true,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
     modifier: Modifier = Modifier,
     showCover: Boolean = true,
     trackNumberOverride: Int? = null,
+    onToggleStar: (() -> Unit)? = null,
 ) {
+    val hairline = LocalHairlineBorder.current
     val containerColor = if (isCurrent) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
     } else {
-        Color.Transparent
+        MaterialTheme.colorScheme.surfaceContainer
     }
+    val borderColor = if (isCurrent) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+    } else {
+        hairline
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .clickable(onClick = onClick),
+            .padding(vertical = 3.dp)
+            .expressiveClickable(pressedScale = 0.985f, onClick = onClick),
         color = containerColor,
-        shape = MaterialTheme.shapes.small,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(0.8.dp, borderColor),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (showCover) {
-                CoverArtwork(
-                    coverArtId = song.coverArtId,
-                    coverArtUrl = coverUrl,
-                    contentDescription = song.title,
-                    shape = RoundedCornerShape(10.dp),
-                    sizePx = 200,
-                    fallback = ArtworkFallback.SONG,
-                    modifier = Modifier.size(48.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    CoverArtwork(
+                        coverArtId = song.coverArtId,
+                        coverArtUrl = coverUrl,
+                        contentDescription = song.title,
+                        shape = RoundedCornerShape(11.dp),
+                        sizePx = 200,
+                        fallback = ArtworkFallback.SONG,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    if (isCurrent) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Color.Black.copy(alpha = 0.55f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AnimatedEqBars(
+                                isPlaying = isPlaying,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
             } else {
                 Box(
-                    modifier = Modifier.width(32.dp),
+                    modifier = Modifier.width(34.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (isCurrent) {
-                        Icon(
-                            imageVector = Icons.Rounded.GraphicEq,
-                            contentDescription = "Играет",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
+                        AnimatedEqBars(
+                            isPlaying = isPlaying,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
                         )
                     } else {
                         Text(
@@ -275,7 +380,7 @@ fun SongListRow(
                         )
                     }
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
             }
 
             Column(modifier = Modifier.weight(1f)) {
@@ -295,14 +400,14 @@ fun SongListRow(
                 ) {
                     if (song.audioQuality.isLossless) {
                         Surface(
-                            shape = RoundedCornerShape(4.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(5.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
                         ) {
                             Text(
                                 text = song.audioQuality.suffix.uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                             )
                         }
                     }
@@ -321,21 +426,39 @@ fun SongListRow(
                 }
             }
 
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = formatDurationSec(song.durationSec),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(Modifier.width(6.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = formatDurationSec(song.durationSec),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (onToggleStar != null) {
+                    Icon(
+                        imageVector = if (song.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "Избранное",
+                        tint = if (song.starred) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        },
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .size(16.dp)
+                            .clickable(onClick = onToggleStar),
+                    )
+                }
+            }
+
             IconButton(
                 onClick = onMoreClick,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(34.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,
                     contentDescription = "Ещё",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -358,7 +481,7 @@ fun SongActionsBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Column(modifier = Modifier.padding(bottom = 24.dp)) {
+        Column(modifier = Modifier.padding(bottom = 26.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -369,9 +492,9 @@ fun SongActionsBottomSheet(
                     coverArtId = song.coverArtId,
                     coverArtUrl = coverUrl,
                     contentDescription = song.title,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(14.dp),
                     sizePx = 240,
-                    modifier = Modifier.size(54.dp),
+                    modifier = Modifier.size(56.dp),
                 )
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -397,35 +520,35 @@ fun SongActionsBottomSheet(
                 color = MaterialTheme.colorScheme.outlineVariant,
             )
 
-            ActionItem(
+            SheetActionRow(
                 icon = Icons.Rounded.SkipNext,
                 label = "Играть следующим",
                 onClick = { onPlayNext(); onDismiss() },
             )
-            ActionItem(
-                icon = Icons.Rounded.QueueMusic,
+            SheetActionRow(
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
                 label = "Добавить в конец очереди",
                 onClick = { onAddToQueue(); onDismiss() },
             )
-            ActionItem(
+            SheetActionRow(
                 icon = if (song.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 label = if (song.starred) "Убрать из избранного" else "В избранное",
                 onClick = { onToggleStar(); onDismiss() },
             )
-            ActionItem(
-                icon = Icons.Rounded.PlaylistAdd,
+            SheetActionRow(
+                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                 label = "Добавить в плейлист",
                 onClick = { onDismiss(); onAddToPlaylist() },
             )
             if (onOpenAlbum != null && !song.albumId.isNullOrBlank()) {
-                ActionItem(
+                SheetActionRow(
                     icon = Icons.Rounded.Album,
                     label = "Перейти к альбому",
                     onClick = { onDismiss(); onOpenAlbum() },
                 )
             }
             if (onOpenArtist != null && !song.artistId.isNullOrBlank()) {
-                ActionItem(
+                SheetActionRow(
                     icon = Icons.Rounded.Person,
                     label = "Перейти к артисту",
                     onClick = { onDismiss(); onOpenArtist() },
@@ -436,19 +559,22 @@ fun SongActionsBottomSheet(
 }
 
 @Composable
-private fun ActionItem(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun SheetActionRow(
+    icon: ImageVector,
     label: String,
     onClick: () -> Unit,
 ) {
-    ListItem(
-        headlineContent = { Text(label, style = MaterialTheme.typography.bodyLarge) },
-        leadingContent = {
-            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick),
-    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+    }
 }
 
 @Composable
@@ -469,6 +595,7 @@ fun AddToPlaylistDialog(
                     onValueChange = { newName = it },
                     label = { Text("Новый плейлист") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (newName.isNotBlank()) {
@@ -484,17 +611,31 @@ fun AddToPlaylistDialog(
                 if (playlists.isNotEmpty()) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     playlists.forEach { pl ->
-                        ListItem(
-                            headlineContent = { Text(pl.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            supportingContent = { Text("${pl.songCount} треков") },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        Row(
                             modifier = Modifier
-                                .clip(MaterialTheme.shapes.small)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable {
                                     onSelectPlaylist(pl)
                                     onDismiss()
-                                },
-                        )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = pl.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = "${pl.songCount}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
