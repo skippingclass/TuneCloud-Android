@@ -2,6 +2,8 @@ package com.tunecloud.app.ui.components
 
 import android.content.Context
 import android.graphics.Matrix
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -89,6 +91,11 @@ fun AnimatedCoverArtwork(
     }
 }
 
+private data class PreparedMotionVideo(
+    val file: File,
+    val startOffsetMs: Long,
+)
+
 @OptIn(UnstableApi::class)
 @Composable
 private fun MotionVideoOverlay(
@@ -99,31 +106,40 @@ private fun MotionVideoOverlay(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var localVideoFile by remember(motionCover.videoUrl) { mutableStateOf<File?>(null) }
+    var preparedVideo by remember(motionCover.videoUrl) { mutableStateOf<PreparedMotionVideo?>(null) }
     var failed by remember(motionCover.videoUrl) { mutableStateOf(false) }
 
-    // Download once to local disk cache so ExoPlayer loops seamlessly at 0ms latency
+    // Download once to local disk cache and detect Apple Music fMP4 leading tfdt gap (often ~10.04s)
     LaunchedEffect(motionCover.videoUrl, motionCover.authToken) {
         failed = false
-        val cached = withContext(Dispatchers.IO) {
-            downloadOrGetCachedMotionMp4(context, motionCover)
+        val prepared = withContext(Dispatchers.IO) {
+            val cached = downloadOrGetCachedMotionMp4(context, motionCover)
+            if (cached != null && cached.exists() && cached.length() > 0L) {
+                PreparedMotionVideo(
+                    file = cached,
+                    startOffsetMs = detectFirstVideoSampleMs(cached),
+                )
+            } else {
+                null
+            }
         }
-        if (cached != null && cached.exists() && cached.length() > 0L) {
-            localVideoFile = cached
+        if (prepared != null) {
+            preparedVideo = prepared
         } else {
             failed = true
         }
     }
 
-    val file = localVideoFile
-    if (failed || file == null) return
+    val video = preparedVideo
+    if (failed || video == null) return
+    val file = video.file
 
     var firstFrameRendered by remember(file.absolutePath) { mutableStateOf(false) }
     var lifecycleResumed by remember { mutableStateOf(true) }
     var videoWidth by remember(file.absolutePath) { mutableIntStateOf(0) }
     var videoHeight by remember(file.absolutePath) { mutableIntStateOf(0) }
 
-    val exoPlayer = remember(file.absolutePath) {
+    val exoPlayer = remember(file.absolutePath, video.startOffsetMs) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
                 /* minBufferMs = */ 1_500,
@@ -132,6 +148,16 @@ private fun MotionVideoOverlay(
                 /* bufferForPlaybackAfterRebufferMs = */ 200,
             )
             .build()
+
+        val itemBuilder = MediaItem.Builder().setUri(Uri.fromFile(file))
+        if (video.startOffsetMs > 250L) {
+            // Clip Apple Music HLS-fMP4 dead leading tfdt offset (typically ~10.04s) so start & loop never freeze
+            itemBuilder.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(video.startOffsetMs)
+                    .build()
+            )
+        }
 
         ExoPlayer.Builder(context)
             .setLoadControl(loadControl)
@@ -146,7 +172,7 @@ private fun MotionVideoOverlay(
             .apply {
                 volume = 0f
                 repeatMode = Player.REPEAT_MODE_ONE
-                setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                setMediaItem(itemBuilder.build())
                 prepare()
             }
     }
@@ -223,6 +249,29 @@ private fun MotionVideoOverlay(
         },
         modifier = modifier.graphicsLayer { alpha = videoAlpha },
     )
+}
+
+private fun detectFirstVideoSampleMs(file: File): Long {
+    val extractor = MediaExtractor()
+    return try {
+        extractor.setDataSource(file.absolutePath)
+        for (i in 0 until extractor.trackCount) {
+            val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)
+            if (mime?.startsWith("video/") == true) {
+                extractor.selectTrack(i)
+                val firstUs = extractor.sampleTime
+                if (firstUs > 0L) {
+                    return firstUs / 1_000L
+                }
+                break
+            }
+        }
+        0L
+    } catch (_: Throwable) {
+        0L
+    } finally {
+        runCatching { extractor.release() }
+    }
 }
 
 private fun downloadOrGetCachedMotionMp4(
