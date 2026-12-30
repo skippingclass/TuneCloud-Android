@@ -1,6 +1,7 @@
 package com.tunecloud.app.ui.screens.settings
 
 import android.os.Build
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,11 +26,11 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -41,7 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -57,6 +58,7 @@ import com.tunecloud.app.domain.repository.SettingsRepository
 import com.tunecloud.app.player.AudioCacheManager
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.formatBytes
+import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -199,6 +201,7 @@ class SettingsViewModel @Inject constructor(
     }
 }
 
+@Suppress("DEPRECATION")
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
@@ -216,7 +219,7 @@ fun SettingsScreen(
             top = 8.dp,
             bottom = bottomContentPadding.calculateBottomPadding() + 28.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,8 +234,9 @@ fun SettingsScreen(
         state.statusMessage?.let { msg ->
             item {
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
@@ -245,7 +249,6 @@ fun SettingsScreen(
             }
         }
 
-        // Stream quality / Transcoding
         item {
             SettingsCard(
                 title = "Качество стрима и транскодинг",
@@ -256,7 +259,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.setStreamQuality(quality) }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
@@ -270,7 +273,6 @@ fun SettingsScreen(
             }
         }
 
-        // Theme & Material You
         item {
             SettingsCard(
                 title = "Оформление",
@@ -281,7 +283,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.setThemeMode(mode) }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
@@ -306,7 +308,7 @@ fun SettingsScreen(
                         Column(Modifier.weight(1f)) {
                             Text("Цвета Material You от обоев", style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                "Плеер всё равно использует динамическую палитру от обложки",
+                                "Без этой опции интерфейс мягко окрашивается в тон обложки",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -320,7 +322,6 @@ fun SettingsScreen(
             }
         }
 
-        // Cache management
         item {
             SettingsCard(
                 title = "Кэш и хранилище",
@@ -342,14 +343,14 @@ fun SettingsScreen(
                 ) {
                     FilledTonalButton(
                         onClick = viewModel::clearAudioCache,
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("Аудио (${formatBytes(state.audioCacheBytes)})")
                     }
                     FilledTonalButton(
                         onClick = viewModel::clearImageCache,
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("Обложки (${formatBytes(state.imageCacheBytes)})")
@@ -358,7 +359,6 @@ fun SettingsScreen(
             }
         }
 
-        // Server & Rescan
         item {
             SettingsCard(
                 title = "Сервер TuneCloud",
@@ -376,13 +376,13 @@ fun SettingsScreen(
                 Button(
                     onClick = viewModel::startLibraryScan,
                     enabled = !state.scanStatus.scanning,
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     if (state.scanStatus.scanning) {
-                        CircularWavyProgressIndicator(
+                        LoadingIndicator(
                             color = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(10.dp))
                         Text("Сканирование (${state.scanStatus.count})...")
@@ -395,7 +395,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = { viewModel.logout(onLoggedOut) },
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.errorContainer,
                         contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -418,8 +418,9 @@ private fun SettingsCard(
     content: @Composable () -> Unit,
 ) {
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {

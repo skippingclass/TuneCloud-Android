@@ -1,6 +1,11 @@
 package com.tunecloud.app.ui.screens.login
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,15 +24,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -41,18 +45,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.tunecloud.app.domain.model.ServerConfig
 import com.tunecloud.app.domain.repository.AuthRepository
+import com.tunecloud.app.ui.components.TuneCloudLogoMark
+import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -114,6 +121,7 @@ class LoginViewModel @Inject constructor(
     }
 }
 
+@Suppress("DEPRECATION")
 @Composable
 fun LoginScreen(
     onLoginSuccess: () -> Unit,
@@ -127,12 +135,12 @@ fun LoginScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFF1F2233),
                         MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background,
-                    )
+                    ),
+                    radius = 950f,
                 )
             )
             .imePadding(),
@@ -146,17 +154,17 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                tonalElevation = 4.dp,
-                modifier = Modifier.size(76.dp),
+                shape = RoundedCornerShape(24.dp),
+                color = Color(0xFF0B0B0E),
+                border = BorderStroke(1.dp, LocalHairlineBorder.current),
+                shadowElevation = 12.dp,
+                modifier = Modifier.size(80.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.GraphicEq,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(40.dp),
+                    TuneCloudLogoMark(
+                        barColor = Color.White,
+                        animated = true,
+                        modifier = Modifier.size(56.dp),
                     )
                 }
             }
@@ -177,9 +185,9 @@ fun LoginScreen(
             Spacer(Modifier.height(32.dp))
 
             Surface(
-                shape = MaterialTheme.shapes.large,
+                shape = RoundedCornerShape(26.dp),
                 color = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 2.dp,
+                border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -193,7 +201,7 @@ fun LoginScreen(
                         placeholder = { Text("https://music.example.com") },
                         leadingIcon = { Icon(Icons.Rounded.Dns, contentDescription = null) },
                         singleLine = true,
-                        shape = MaterialTheme.shapes.small,
+                        shape = RoundedCornerShape(16.dp),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Next,
@@ -210,7 +218,7 @@ fun LoginScreen(
                         label = { Text("Имя пользователя") },
                         leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                         singleLine = true,
-                        shape = MaterialTheme.shapes.small,
+                        shape = RoundedCornerShape(16.dp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         keyboardActions = KeyboardActions(
                             onNext = { focusManager.moveFocus(FocusDirection.Down) },
@@ -237,7 +245,7 @@ fun LoginScreen(
                             PasswordVisualTransformation()
                         },
                         singleLine = true,
-                        shape = MaterialTheme.shapes.small,
+                        shape = RoundedCornerShape(16.dp),
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done,
@@ -251,9 +259,13 @@ fun LoginScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
 
-                    AnimatedVisibility(visible = state.error != null) {
+                    AnimatedVisibility(
+                        visible = state.error != null,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut(),
+                    ) {
                         Surface(
-                            shape = MaterialTheme.shapes.small,
+                            shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.errorContainer,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -271,15 +283,15 @@ fun LoginScreen(
                     Button(
                         onClick = { viewModel.submit(onLoginSuccess) },
                         enabled = !state.isLoading,
-                        shape = MaterialTheme.shapes.medium,
+                        shape = RoundedCornerShape(50),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(54.dp),
                     ) {
                         if (state.isLoading) {
-                            CircularWavyProgressIndicator(
+                            LoadingIndicator(
                                 color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(26.dp),
+                                modifier = Modifier.size(28.dp),
                             )
                         } else {
                             Text(
@@ -291,11 +303,11 @@ fun LoginScreen(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
                 text = "OpenSubsonic v1.16.1 · MD5 salted token auth",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             )
         }
     }

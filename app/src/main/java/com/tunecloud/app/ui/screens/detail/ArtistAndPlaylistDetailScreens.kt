@@ -1,5 +1,6 @@
 package com.tunecloud.app.ui.screens.detail
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,18 +25,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularWavyProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,7 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -61,9 +59,12 @@ import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.ArtworkFallback
 import com.tunecloud.app.ui.components.CoverArtwork
+import com.tunecloud.app.ui.components.ExpressiveLoader
+import com.tunecloud.app.ui.components.HeartBurstButton
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
 import com.tunecloud.app.ui.components.formatDurationSec
+import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -123,7 +124,7 @@ fun ArtistDetailScreen(
 
     if (state.isLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularWavyProgressIndicator()
+            ExpressiveLoader()
         }
         return
     }
@@ -156,26 +157,29 @@ fun ArtistDetailScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
                     }
-                    IconButton(onClick = viewModel::toggleStar) {
-                        Icon(
-                            imageVector = if (artist.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            contentDescription = "Избранное",
-                            tint = if (artist.starred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    HeartBurstButton(
+                        starred = artist.starred,
+                        onToggle = viewModel::toggleStar,
+                    )
                 }
-                CoverArtwork(
-                    coverArtId = artist.coverArtId,
-                    coverArtUrl = viewModel.coverUrl(artist.coverArtId, 500),
-                    contentDescription = artist.name,
+                Surface(
                     shape = CircleShape,
-                    fallback = ArtworkFallback.ARTIST,
-                    modifier = Modifier.size(132.dp),
-                )
+                    border = BorderStroke(1.dp, LocalHairlineBorder.current),
+                ) {
+                    CoverArtwork(
+                        coverArtId = artist.coverArtId,
+                        coverArtUrl = viewModel.coverUrl(artist.coverArtId, 500),
+                        contentDescription = artist.name,
+                        shape = CircleShape,
+                        fallback = ArtworkFallback.ARTIST,
+                        modifier = Modifier.size(132.dp),
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(
                     text = artist.name,
@@ -283,7 +287,7 @@ fun PlaylistDetailScreen(
 
     if (state.isLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularWavyProgressIndicator()
+            ExpressiveLoader()
         }
         return
     }
@@ -320,16 +324,21 @@ fun PlaylistDetailScreen(
                         Icon(Icons.Rounded.Edit, contentDescription = "Переименовать")
                     }
                 }
-                CoverArtwork(
-                    coverArtId = playlist.coverArtId ?: playlist.songs.firstOrNull()?.coverArtId,
-                    coverArtUrl = viewModel.coverUrl(
-                        playlist.coverArtId ?: playlist.songs.firstOrNull()?.coverArtId,
-                        600,
-                    ),
-                    contentDescription = playlist.name,
-                    shape = MaterialTheme.shapes.large,
-                    modifier = Modifier.size(180.dp),
-                )
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
+                ) {
+                    CoverArtwork(
+                        coverArtId = playlist.coverArtId ?: playlist.songs.firstOrNull()?.coverArtId,
+                        coverArtUrl = viewModel.coverUrl(
+                            playlist.coverArtId ?: playlist.songs.firstOrNull()?.coverArtId,
+                            600,
+                        ),
+                        contentDescription = playlist.name,
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.size(180.dp),
+                    )
+                }
                 Spacer(Modifier.height(14.dp))
                 Text(playlist.name, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                 Text(
@@ -340,12 +349,12 @@ fun PlaylistDetailScreen(
                 Spacer(Modifier.height(16.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Button(
                         onClick = { viewModel.playerController.playSongs(playlist.songs, 0) },
                         enabled = playlist.songs.isNotEmpty(),
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(46.dp),
@@ -354,17 +363,24 @@ fun PlaylistDetailScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Играть")
                     }
-                    FilledTonalButton(
+                    Surface(
                         onClick = { viewModel.playerController.playSongs(playlist.songs, 0, shuffle = true) },
                         enabled = playlist.songs.isNotEmpty(),
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
                         modifier = Modifier
                             .weight(1f)
                             .height(46.dp),
                     ) {
-                        Icon(Icons.Rounded.Shuffle, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Перемешать")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Перемешать", style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -374,14 +390,16 @@ fun PlaylistDetailScreen(
         itemsIndexed(playlist.songs, key = { idx, s -> "${s.id}_$idx" }) { index, song ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 8.dp),
+                modifier = Modifier.padding(horizontal = 14.dp),
             ) {
                 SongListRow(
                     song = song,
                     coverUrl = viewModel.coverUrl(song.coverArtId, 200),
                     isCurrent = playback.currentSong?.id == song.id,
+                    isPlaying = playback.isPlaying,
                     onClick = { viewModel.playerController.playSongs(playlist.songs, index) },
                     onMoreClick = { activeSongMenu = song },
+                    onToggleStar = { viewModel.toggleSongStar(song) },
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(onClick = { viewModel.removeTrackAt(index) }) {
@@ -419,6 +437,7 @@ fun PlaylistDetailScreen(
                     value = name,
                     onValueChange = { name = it },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth(),
                 )
             },

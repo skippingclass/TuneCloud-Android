@@ -19,11 +19,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -52,6 +55,8 @@ import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.ArtistRow
+import com.tunecloud.app.ui.components.ExpressiveLoader
+import com.tunecloud.app.ui.components.SectionHeaderRow
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -66,8 +71,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+enum class SearchFilter(val label: String) {
+    ALL("Все"),
+    SONGS("Треки"),
+    ALBUMS("Альбомы"),
+    ARTISTS("Артисты"),
+}
+
 data class SearchUiState(
     val query: String = "",
+    val filter: SearchFilter = SearchFilter.ALL,
     val isSearching: Boolean = false,
     val results: SearchResults = SearchResults(),
     val history: List<String> = emptyList(),
@@ -100,7 +113,7 @@ class SearchViewModel @Inject constructor(
         }
         viewModelScope.launch {
             queryFlow
-                .debounce(300L)
+                .debounce(280L)
                 .distinctUntilChanged()
                 .collectLatest { q ->
                     if (q.isBlank()) {
@@ -119,9 +132,11 @@ class SearchViewModel @Inject constructor(
         queryFlow.value = newQuery
     }
 
-    fun selectHistoryQuery(q: String) {
-        onQueryChange(q)
+    fun onSelectFilter(filter: SearchFilter) {
+        _uiState.update { it.copy(filter = filter) }
     }
+
+    fun selectHistoryQuery(q: String) = onQueryChange(q)
 
     fun clearHistory() {
         viewModelScope.launch { libraryRepository.clearSearchHistory() }
@@ -189,7 +204,7 @@ fun SearchScreen(
         Text(
             text = "Поиск",
             style = MaterialTheme.typography.headlineLarge,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 8.dp),
         )
 
         OutlinedTextField(
@@ -217,18 +232,41 @@ fun SearchScreen(
                 .padding(horizontal = 16.dp),
         )
 
-        Spacer(Modifier.height(12.dp))
+        // Namida-style connected count filter chips when results exist
+        if (state.query.isNotBlank() && !state.results.isEmpty) {
+            Spacer(Modifier.height(10.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(SearchFilter.entries) { filter ->
+                    val countSuffix = when (filter) {
+                        SearchFilter.ALL -> ""
+                        SearchFilter.SONGS -> " · ${state.results.songs.size}"
+                        SearchFilter.ALBUMS -> " · ${state.results.albums.size}"
+                        SearchFilter.ARTISTS -> " · ${state.results.artists.size}"
+                    }
+                    FilterChip(
+                        selected = state.filter == filter,
+                        onClick = { viewModel.onSelectFilter(filter) },
+                        label = { Text("${filter.label}$countSuffix") },
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
 
         when {
             state.isSearching -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularWavyProgressIndicator()
+                    ExpressiveLoader()
                 }
             }
 
             state.query.isBlank() -> {
                 if (state.history.isNotEmpty()) {
-                    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 18.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -239,7 +277,7 @@ fun SearchScreen(
                                 Text("Очистить")
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -281,37 +319,27 @@ fun SearchScreen(
             }
 
             else -> {
+                val showAlbums = state.filter in setOf(SearchFilter.ALL, SearchFilter.ALBUMS) &&
+                    state.results.albums.isNotEmpty()
+                val showArtists = state.filter in setOf(SearchFilter.ALL, SearchFilter.ARTISTS) &&
+                    state.results.artists.isNotEmpty()
+                val showSongs = state.filter in setOf(SearchFilter.ALL, SearchFilter.SONGS) &&
+                    state.results.songs.isNotEmpty()
+
                 LazyColumn(
                     contentPadding = PaddingValues(
                         bottom = bottomContentPadding.calculateBottomPadding() + 24.dp,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (state.results.artists.isNotEmpty()) {
-                        item(key = "sec_artists") {
-                            Text(
-                                text = "Артисты",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                            )
-                        }
-                        items(state.results.artists.take(5), key = { "ar_${it.id}" }) { artist ->
-                            ArtistRow(
-                                artist = artist,
-                                coverUrl = viewModel.coverUrl(artist.coverArtId, 240),
-                                onClick = { onOpenArtist(artist.id) },
-                            )
-                        }
-                    }
-
-                    if (state.results.albums.isNotEmpty()) {
+                    if (showAlbums) {
                         item(key = "sec_albums") {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = "Альбомы",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                SectionHeaderRow(
+                                    title = "Альбомы · ${state.results.albums.size}",
+                                    icon = Icons.Rounded.Album,
+                                    modifier = Modifier.padding(horizontal = 18.dp),
                                 )
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
@@ -322,7 +350,7 @@ fun SearchScreen(
                                             album = album,
                                             coverUrl = viewModel.coverUrl(album.coverArtId, 440),
                                             onClick = { onOpenAlbum(album.id) },
-                                            modifier = Modifier.width(148.dp),
+                                            modifier = Modifier.width(146.dp),
                                         )
                                     }
                                 }
@@ -330,12 +358,29 @@ fun SearchScreen(
                         }
                     }
 
-                    if (state.results.songs.isNotEmpty()) {
+                    if (showArtists) {
+                        item(key = "sec_artists") {
+                            SectionHeaderRow(
+                                title = "Артисты · ${state.results.artists.size}",
+                                icon = Icons.Rounded.Person,
+                                modifier = Modifier.padding(horizontal = 18.dp),
+                            )
+                        }
+                        items(state.results.artists, key = { "ar_${it.id}" }) { artist ->
+                            ArtistRow(
+                                artist = artist,
+                                coverUrl = viewModel.coverUrl(artist.coverArtId, 240),
+                                onClick = { onOpenArtist(artist.id) },
+                            )
+                        }
+                    }
+
+                    if (showSongs) {
                         item(key = "sec_songs") {
-                            Text(
-                                text = "Треки",
-                                style = MaterialTheme.typography.titleLarge,
-                                modifier = Modifier.padding(horizontal = 20.dp),
+                            SectionHeaderRow(
+                                title = "Треки · ${state.results.songs.size}",
+                                icon = Icons.Rounded.MusicNote,
+                                modifier = Modifier.padding(horizontal = 18.dp),
                             )
                         }
                         itemsIndexed(state.results.songs, key = { idx, s -> "so_${s.id}_$idx" }) { index, song ->
@@ -343,11 +388,13 @@ fun SearchScreen(
                                 song = song,
                                 coverUrl = viewModel.coverUrl(song.coverArtId, 200),
                                 isCurrent = playbackState.currentSong?.id == song.id,
+                                isPlaying = playbackState.isPlaying,
                                 onClick = {
                                     viewModel.playerController.playSongs(state.results.songs, index)
                                 },
                                 onMoreClick = { activeSongMenu = song },
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                                onToggleStar = { viewModel.toggleSongStar(song) },
+                                modifier = Modifier.padding(horizontal = 14.dp),
                             )
                         }
                     }
