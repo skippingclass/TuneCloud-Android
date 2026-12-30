@@ -2,6 +2,7 @@ package com.tunecloud.app.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -34,10 +35,27 @@ enum class RepeatMode {
     ONE,
 }
 
+enum class PlaybackSourceType(val headerLabel: String) {
+    ALBUM("Из альбома"),
+    ARTIST("Из артиста"),
+    PLAYLIST("Из плейлиста"),
+    FAVORITES("Из избранного"),
+    LIBRARY("Из библиотеки"),
+    SEARCH("Из поиска"),
+    MIX("Из микса"),
+}
+
+data class PlaybackSource(
+    val type: PlaybackSourceType,
+    val title: String,
+    val targetId: String? = null,
+)
+
 data class PlaybackUiState(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
     val currentIndex: Int = -1,
+    val playbackSource: PlaybackSource? = null,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val positionMs: Long = 0L,
@@ -67,6 +85,9 @@ class PlayerController @Inject constructor(
     private var queueSyncJob: Job? = null
     private var nowPlayingScrobbleJob: Job? = null
     private var isConnecting = false
+    // Guards optimistic rapid Next/Prev/Pager skips from being flashed back by stale MediaController IPC events
+    private var pendingTargetIndex: Int? = null
+    private var pendingTargetExpiresAtMs: Long = 0L
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -147,7 +168,12 @@ class PlayerController @Inject constructor(
         }
     }
 
-    fun playSongs(songs: List<Song>, startIndex: Int = 0, shuffle: Boolean = false) {
+    fun playSongs(
+        songs: List<Song>,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+        source: PlaybackSource? = null,
+    ) {
         if (songs.isEmpty()) return
         scope.launch {
             val mc = requireController() ?: return@launch
@@ -156,12 +182,15 @@ class PlayerController @Inject constructor(
             if (items.isEmpty()) return@launch
 
             val safeIndex = startIndex.coerceIn(0, items.lastIndex)
+            pendingTargetIndex = safeIndex
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
             // Optimistic UI update for instant 0ms responsiveness
             _state.update {
                 it.copy(
                     queue = songs,
                     currentIndex = safeIndex,
                     currentSong = songs.getOrNull(safeIndex),
+                    playbackSource = source,
                     positionMs = 0L,
                     durationMs = songs.getOrNull(safeIndex)?.durationMs ?: 0L,
                     shuffleEnabled = shuffle,
@@ -231,7 +260,9 @@ class PlayerController @Inject constructor(
         val mc = controller ?: return
         val currentQueue = _state.value.queue
         if (index !in 0 until mc.mediaItemCount) return
-        // Optimistic UI update so skipping feels instantaneous at 120fps
+        pendingTargetIndex = index
+        pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
+        // Optimistic UI update so skipping feels instantaneous at 120fps with zero title blink
         currentQueue.getOrNull(index)?.let { targetSong ->
             _state.update {
                 it.copy(
@@ -267,10 +298,36 @@ class PlayerController @Inject constructor(
 
     fun skipNext() {
         val mc = controller ?: return
+        val currentQueue = _state.value.queue
+        if (currentQueue.isEmpty()) return
+
+        if (!mc.shuffleModeEnabled) {
+            val baseIdx = (pendingTargetIndex ?: _state.value.currentIndex).coerceIn(0, currentQueue.lastIndex)
+            val nextIdx = when {
+                baseIdx + 1 <= currentQueue.lastIndex -> baseIdx + 1
+                mc.repeatMode == Player.REPEAT_MODE_ALL -> 0
+                else -> return
+            }
+            pendingTargetIndex = nextIdx
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
+            val nextSong = currentQueue[nextIdx]
+            _state.update {
+                it.copy(
+                    currentIndex = nextIdx,
+                    currentSong = nextSong,
+                    positionMs = 0L,
+                    durationMs = nextSong.durationMs,
+                )
+            }
+            mc.seekTo(nextIdx, 0L)
+            return
+        }
+
         if (!mc.hasNextMediaItem()) return
         val nextIdx = mc.nextMediaItemIndex
-        val currentQueue = _state.value.queue
         if (nextIdx in currentQueue.indices) {
+            pendingTargetIndex = nextIdx
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
             val nextSong = currentQueue[nextIdx]
             _state.update {
                 it.copy(
@@ -286,25 +343,57 @@ class PlayerController @Inject constructor(
 
     fun skipPrevious() {
         val mc = controller ?: return
-        if (mc.currentPosition > 3_000L || !mc.hasPreviousMediaItem()) {
+        val currentQueue = _state.value.queue
+        if (currentQueue.isEmpty()) return
+
+        val inRapidSkip = pendingTargetIndex != null && SystemClock.elapsedRealtime() < pendingTargetExpiresAtMs
+        if (!inRapidSkip && (mc.currentPosition > 3_000L || !mc.hasPreviousMediaItem())) {
             mc.seekTo(0L)
             _state.update { it.copy(positionMs = 0L) }
-        } else {
-            val prevIdx = mc.previousMediaItemIndex
-            val currentQueue = _state.value.queue
-            if (prevIdx in currentQueue.indices) {
-                val prevSong = currentQueue[prevIdx]
-                _state.update {
-                    it.copy(
-                        currentIndex = prevIdx,
-                        currentSong = prevSong,
-                        positionMs = 0L,
-                        durationMs = prevSong.durationMs,
-                    )
+            return
+        }
+
+        if (!mc.shuffleModeEnabled) {
+            val baseIdx = (pendingTargetIndex ?: _state.value.currentIndex).coerceIn(0, currentQueue.lastIndex)
+            val prevIdx = when {
+                baseIdx - 1 >= 0 -> baseIdx - 1
+                mc.repeatMode == Player.REPEAT_MODE_ALL -> currentQueue.lastIndex
+                else -> {
+                    mc.seekTo(0L)
+                    _state.update { it.copy(positionMs = 0L) }
+                    return
                 }
             }
-            mc.seekToPreviousMediaItem()
+            pendingTargetIndex = prevIdx
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
+            val prevSong = currentQueue[prevIdx]
+            _state.update {
+                it.copy(
+                    currentIndex = prevIdx,
+                    currentSong = prevSong,
+                    positionMs = 0L,
+                    durationMs = prevSong.durationMs,
+                )
+            }
+            mc.seekTo(prevIdx, 0L)
+            return
         }
+
+        val prevIdx = mc.previousMediaItemIndex
+        if (prevIdx in currentQueue.indices) {
+            pendingTargetIndex = prevIdx
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
+            val prevSong = currentQueue[prevIdx]
+            _state.update {
+                it.copy(
+                    currentIndex = prevIdx,
+                    currentSong = prevSong,
+                    positionMs = 0L,
+                    durationMs = prevSong.durationMs,
+                )
+            }
+        }
+        mc.seekToPreviousMediaItem()
     }
 
     fun toggleShuffle() {
@@ -376,6 +465,7 @@ class PlayerController @Inject constructor(
         sleepTimerJob?.cancel()
         nowPlayingScrobbleJob?.cancel()
         stopPositionTicker()
+        pendingTargetIndex = null
         scrobbleTracker.reset()
         controller?.stop()
         controller?.clearMediaItems()
@@ -425,20 +515,35 @@ class PlayerController @Inject constructor(
             _state.value.queue
         }
 
-        val idx = player.currentMediaItemIndex.takeIf { it in queue.indices } ?: -1
-        val currentSong = queue.getOrNull(idx)
-        val rawDuration = player.duration.takeIf { it > 0L }
-            ?: currentSong?.durationMs
-            ?: 0L
+        val playerIdx = player.currentMediaItemIndex.takeIf { it in queue.indices } ?: -1
+        val now = SystemClock.elapsedRealtime()
+        val pending = pendingTargetIndex
+        val keepOptimistic = pending != null &&
+            pending in queue.indices &&
+            playerIdx != pending &&
+            now < pendingTargetExpiresAtMs
+
+        if (pending != null && (playerIdx == pending || now >= pendingTargetExpiresAtMs)) {
+            pendingTargetIndex = null
+        }
+
+        val effectiveIdx = if (keepOptimistic) pending else playerIdx
+        val currentSong = queue.getOrNull(effectiveIdx)
+        val rawDuration = if (keepOptimistic) {
+            currentSong?.durationMs ?: 0L
+        } else {
+            player.duration.takeIf { it > 0L } ?: currentSong?.durationMs ?: 0L
+        }
+        val effectivePositionMs = if (keepOptimistic) 0L else player.currentPosition.coerceAtLeast(0L)
 
         _state.update { st ->
             st.copy(
                 currentSong = currentSong,
                 queue = queue,
-                currentIndex = idx,
+                currentIndex = effectiveIdx,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
-                positionMs = player.currentPosition.coerceAtLeast(0L),
+                positionMs = effectivePositionMs,
                 durationMs = rawDuration,
                 repeatMode = when (player.repeatMode) {
                     Player.REPEAT_MODE_ALL -> RepeatMode.ALL

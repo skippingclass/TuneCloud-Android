@@ -64,6 +64,8 @@ import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.domain.model.AlbumListType
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
+import com.tunecloud.app.player.PlaybackSource
+import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.CoverArtwork
@@ -195,7 +197,12 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRepository.getAlbum(albumId).onSuccess { album ->
                 if (album.songs.isNotEmpty()) {
-                    playerController.playSongs(album.songs, startIndex = 0, shuffle = shuffle)
+                    playerController.playSongs(
+                        album.songs,
+                        startIndex = 0,
+                        shuffle = shuffle,
+                        source = PlaybackSource(PlaybackSourceType.ALBUM, album.title, album.id),
+                    )
                 }
             }
         }
@@ -205,7 +212,12 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRepository.getStarred().onSuccess { starred ->
                 if (starred.songs.isNotEmpty()) {
-                    playerController.playSongs(starred.songs, startIndex = 0, shuffle = false)
+                    playerController.playSongs(
+                        starred.songs,
+                        startIndex = 0,
+                        shuffle = false,
+                        source = PlaybackSource(PlaybackSourceType.FAVORITES, "Любимые треки"),
+                    )
                 } else {
                     playRandomMix()
                 }
@@ -217,7 +229,11 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch {
             libraryRepository.getRandomSongs(50).onSuccess { songs ->
                 if (songs.isNotEmpty()) {
-                    playerController.playSongs(songs, startIndex = 0)
+                    playerController.playSongs(
+                        songs,
+                        startIndex = 0,
+                        source = PlaybackSource(PlaybackSourceType.MIX, "Случайный микс"),
+                    )
                 }
             }
         }

@@ -102,6 +102,7 @@ import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.MotionCoverInfo
 import com.tunecloud.app.domain.model.SeekBarStyle
 import com.tunecloud.app.domain.model.Song
+import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlaybackUiState
 import com.tunecloud.app.player.RepeatMode
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
@@ -333,6 +334,10 @@ fun NowPlayingScreen(
                                 onCollapse()
                                 onOpenAlbum(id)
                             },
+                            onOpenArtistById = { id ->
+                                onCollapse()
+                                onOpenArtist(id)
+                            },
                             onTapArtists = {
                                 val choices = resolveArtistChoices(
                                     artistText = song.artist,
@@ -488,6 +493,7 @@ private fun EditorialArtworkPlayer(
     onOpenQueue: () -> Unit,
     onOpenSleepTimer: () -> Unit,
     onOpenAlbum: (String) -> Unit,
+    onOpenArtistById: (String) -> Unit,
     onTapArtists: () -> Unit,
 ) {
     val scrollState = rememberScrollState()
@@ -526,22 +532,58 @@ private fun EditorialArtworkPlayer(
                         )
                     }
 
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    // Spotify-style playback context header ("Из альбома / Из артиста / Из плейлиста...")
+                    val source = playback.playbackSource
+                    val headerSubtitle = source?.type?.headerLabel
+                        ?: if (song.album.isNotBlank()) PlaybackSourceType.ALBUM.headerLabel else ""
+                    val headerTitle = source?.title?.takeIf { it.isNotBlank() } ?: song.album
+                    val canOpenHeader = when (source?.type) {
+                        PlaybackSourceType.ALBUM -> !source.targetId.isNullOrBlank() || !song.albumId.isNullOrBlank()
+                        PlaybackSourceType.ARTIST -> !source.targetId.isNullOrBlank()
+                        null -> !song.albumId.isNullOrBlank()
+                        else -> !song.albumId.isNullOrBlank()
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .weight(1f)
                             .padding(horizontal = 8.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable(enabled = !song.albumId.isNullOrBlank()) {
-                                song.albumId?.let(onOpenAlbum)
+                            .clickable(enabled = canOpenHeader) {
+                                when (source?.type) {
+                                    PlaybackSourceType.ARTIST -> {
+                                        source.targetId?.let(onOpenArtistById)
+                                    }
+                                    PlaybackSourceType.ALBUM -> {
+                                        (source.targetId ?: song.albumId)?.let(onOpenAlbum)
+                                    }
+                                    else -> {
+                                        song.albumId?.let(onOpenAlbum)
+                                    }
+                                }
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                     ) {
-                        if (song.album.isNotBlank()) {
+                        if (headerSubtitle.isNotBlank()) {
                             Text(
-                                text = song.album,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = dynamicColors.onSurfaceVariant.copy(alpha = 0.88f),
+                                text = headerSubtitle,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    letterSpacing = 0.2.sp,
+                                ),
+                                color = dynamicColors.onSurfaceVariant.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (headerTitle.isNotBlank()) {
+                            Text(
+                                text = headerTitle,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = dynamicColors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

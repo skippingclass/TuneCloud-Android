@@ -51,6 +51,8 @@ import com.tunecloud.app.domain.model.SearchResults
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
+import com.tunecloud.app.player.PlaybackSource
+import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AlbumCard
@@ -390,7 +392,14 @@ fun SearchScreen(
                                 isCurrent = playbackState.currentSong?.id == song.id,
                                 isPlaying = playbackState.isPlaying,
                                 onClick = {
-                                    viewModel.playerController.playSongs(state.results.songs, index)
+                                    viewModel.playerController.playSongs(
+                                        state.results.songs,
+                                        index,
+                                        source = PlaybackSource(
+                                            PlaybackSourceType.SEARCH,
+                                            state.query.trim().ifBlank { "Поиск" },
+                                        ),
+                                    )
                                 },
                                 onMoreClick = { activeSongMenu = song },
                                 onToggleStar = { viewModel.toggleSongStar(song) },

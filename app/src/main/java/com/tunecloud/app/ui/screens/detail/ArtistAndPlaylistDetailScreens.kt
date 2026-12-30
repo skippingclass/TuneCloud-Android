@@ -69,6 +69,8 @@ import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
+import com.tunecloud.app.player.PlaybackSource
+import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AlbumCard
@@ -200,16 +202,18 @@ class ArtistDetailViewModel @Inject constructor(
     }
 
     fun playArtist(shuffle: Boolean) {
+        val artist = _uiState.value.artist
+        val source = artist?.let { PlaybackSource(PlaybackSourceType.ARTIST, it.name, it.id) }
         val songs = _uiState.value.topSongs
         if (songs.isNotEmpty()) {
-            playerController.playSongs(songs, startIndex = 0, shuffle = shuffle)
+            playerController.playSongs(songs, startIndex = 0, shuffle = shuffle, source = source)
             return
         }
-        val firstAlbum = _uiState.value.artist?.albums?.firstOrNull() ?: return
+        val firstAlbum = artist?.albums?.firstOrNull() ?: return
         viewModelScope.launch {
             libraryRepository.getAlbum(firstAlbum.id).onSuccess { al ->
                 if (al.songs.isNotEmpty()) {
-                    playerController.playSongs(al.songs, startIndex = 0, shuffle = shuffle)
+                    playerController.playSongs(al.songs, startIndex = 0, shuffle = shuffle, source = source)
                 }
             }
         }
@@ -462,7 +466,13 @@ fun ArtistDetailScreen(
                     isPlaying = playback.isPlaying,
                     showCover = true,
                     showDivider = index < visibleTopSongs.lastIndex,
-                    onClick = { viewModel.playerController.playSongs(state.topSongs, index) },
+                    onClick = {
+                        viewModel.playerController.playSongs(
+                            state.topSongs,
+                            index,
+                            source = PlaybackSource(PlaybackSourceType.ARTIST, artist.name, artist.id),
+                        )
+                    },
                     onMoreClick = { activeSongMenu = song },
                     onToggleStar = { viewModel.toggleSongStar(song) },
                     modifier = Modifier.padding(horizontal = 10.dp),
@@ -807,8 +817,9 @@ fun PlaylistDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    val playlistSource = PlaybackSource(PlaybackSourceType.PLAYLIST, playlist.name, playlist.id)
                     Button(
-                        onClick = { viewModel.playerController.playSongs(playlist.songs, 0) },
+                        onClick = { viewModel.playerController.playSongs(playlist.songs, 0, source = playlistSource) },
                         enabled = playlist.songs.isNotEmpty(),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
@@ -820,7 +831,7 @@ fun PlaylistDetailScreen(
                         Text("Играть")
                     }
                     Surface(
-                        onClick = { viewModel.playerController.playSongs(playlist.songs, 0, shuffle = true) },
+                        onClick = { viewModel.playerController.playSongs(playlist.songs, 0, shuffle = true, source = playlistSource) },
                         enabled = playlist.songs.isNotEmpty(),
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -854,7 +865,13 @@ fun PlaylistDetailScreen(
                     isCurrent = playback.currentSong?.id == song.id,
                     isPlaying = playback.isPlaying,
                     showDivider = index < playlist.songs.lastIndex,
-                    onClick = { viewModel.playerController.playSongs(playlist.songs, index) },
+                    onClick = {
+                        viewModel.playerController.playSongs(
+                            playlist.songs,
+                            index,
+                            source = PlaybackSource(PlaybackSourceType.PLAYLIST, playlist.name, playlist.id),
+                        )
+                    },
                     onMoreClick = { activeSongMenu = song },
                     onToggleStar = { viewModel.toggleSongStar(song) },
                     modifier = Modifier.weight(1f),

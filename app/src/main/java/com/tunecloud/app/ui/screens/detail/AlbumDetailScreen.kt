@@ -55,6 +55,8 @@ import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
+import com.tunecloud.app.player.PlaybackSource
+import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AnimatedCoverArtwork
@@ -321,6 +323,7 @@ fun AlbumDetailScreen(
 
                     Spacer(Modifier.height(18.dp))
 
+                    val albumSource = PlaybackSource(PlaybackSourceType.ALBUM, album.title, album.id)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -328,7 +331,7 @@ fun AlbumDetailScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Button(
-                            onClick = { viewModel.playerController.playSongs(album.songs, 0, shuffle = false) },
+                            onClick = { viewModel.playerController.playSongs(album.songs, 0, shuffle = false, source = albumSource) },
                             enabled = album.songs.isNotEmpty(),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -344,7 +347,7 @@ fun AlbumDetailScreen(
                             Text("Играть", style = MaterialTheme.typography.labelLarge)
                         }
                         Surface(
-                            onClick = { viewModel.playerController.playSongs(album.songs, 0, shuffle = true) },
+                            onClick = { viewModel.playerController.playSongs(album.songs, 0, shuffle = true, source = albumSource) },
                             enabled = album.songs.isNotEmpty(),
                             shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -386,7 +389,13 @@ fun AlbumDetailScreen(
                     isCurrent = playback.currentSong?.id == song.id,
                     isPlaying = playback.isPlaying,
                     showCover = false,
-                    onClick = { viewModel.playerController.playSongs(album.songs, globalIndex) },
+                    onClick = {
+                        viewModel.playerController.playSongs(
+                            album.songs,
+                            globalIndex,
+                            source = PlaybackSource(PlaybackSourceType.ALBUM, album.title, album.id),
+                        )
+                    },
                     onMoreClick = { activeSongMenu = song },
                     onToggleStar = { viewModel.toggleSongStar(song) },
                     modifier = Modifier.padding(horizontal = 14.dp),

@@ -82,6 +82,8 @@ import com.tunecloud.app.domain.model.TrackRowStyle
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.domain.repository.SettingsRepository
+import com.tunecloud.app.player.PlaybackSource
+import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AlbumCard
@@ -399,6 +401,7 @@ fun LibraryScreen(
                                     filteredSongs,
                                     startIndex = 0,
                                     shuffle = true,
+                                    source = PlaybackSource(PlaybackSourceType.LIBRARY, "Треки"),
                                 )
                             },
                             shape = RoundedCornerShape(50),
@@ -631,7 +634,13 @@ fun LibraryScreen(
                                             coverUrl = viewModel.coverUrl(song.coverArtId, 200),
                                             isCurrent = playbackState.currentSong?.id == song.id,
                                             isPlaying = playbackState.isPlaying,
-                                            onClick = { viewModel.playerController.playSongs(filteredSongs, index) },
+                                            onClick = {
+                                                viewModel.playerController.playSongs(
+                                                    filteredSongs,
+                                                    index,
+                                                    source = PlaybackSource(PlaybackSourceType.LIBRARY, "Треки"),
+                                                )
+                                            },
                                             onMoreClick = { activeSongMenu = song },
                                             onToggleStar = { viewModel.toggleSongStar(song) },
                                             showDivider = index < filteredSongs.lastIndex,
