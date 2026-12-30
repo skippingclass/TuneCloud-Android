@@ -2,6 +2,7 @@ package com.tunecloud.app.data.repository
 
 import com.tunecloud.app.data.api.LrcParser
 import com.tunecloud.app.data.api.OpenSubsonicApi
+import com.tunecloud.app.data.api.TuneCloudLyricsClient
 import com.tunecloud.app.data.local.SearchHistoryDao
 import com.tunecloud.app.data.local.SearchHistoryEntity
 import com.tunecloud.app.domain.model.Album
@@ -10,6 +11,7 @@ import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.ArtistInfo
 import com.tunecloud.app.domain.model.LyricLine
 import com.tunecloud.app.domain.model.Lyrics
+import com.tunecloud.app.domain.model.LyricsAttribution
 import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.RemotePlayQueue
 import com.tunecloud.app.domain.model.ScanStatus
@@ -24,6 +26,7 @@ import javax.inject.Singleton
 @Singleton
 class LibraryRepositoryImpl @Inject constructor(
     private val api: OpenSubsonicApi,
+    private val tuneCloudLyricsClient: TuneCloudLyricsClient,
     private val searchHistoryDao: SearchHistoryDao,
 ) : LibraryRepository {
 
@@ -160,7 +163,15 @@ class LibraryRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getLyrics(song: Song): Result<Lyrics> = runCatching {
-        // 1. Prefer OpenSubsonic getLyricsBySongId (returns structured synced/plain lyrics)
+        // 0. Prefer native TuneCloud /api/lyrics (gives syllable-level richLines + Spicy Lyrics / Apple Music / LRCLIB credits!)
+        val tuneCloudLyrics = runCatching {
+            tuneCloudLyricsClient.fetchLyrics(song)
+        }.getOrNull()
+        if (tuneCloudLyrics != null && tuneCloudLyrics !is Lyrics.Empty) {
+            return@runCatching tuneCloudLyrics
+        }
+
+        // 1. Fallback to OpenSubsonic getLyricsBySongId (structured synced/plain lyrics)
         val structured = runCatching {
             api.getLyricsBySongId(song.id).requireOk().lyricsList?.structuredLyrics.orEmpty()
         }.getOrDefault(emptyList())
@@ -173,7 +184,11 @@ class LibraryRepositoryImpl @Inject constructor(
                 LyricLine(startMs = (start + offset).coerceAtLeast(0L), text = line.value)
             }.sortedBy { it.startMs }
             if (lines.isNotEmpty()) {
-                return@runCatching Lyrics.Synced(lines = lines, source = "OpenSubsonic")
+                return@runCatching Lyrics.Synced(
+                    lines = lines,
+                    source = "OpenSubsonic",
+                    attribution = LyricsAttribution(source = "OpenSubsonic"),
+                )
             }
         }
 
@@ -181,7 +196,11 @@ class LibraryRepositoryImpl @Inject constructor(
         if (plainStructured != null) {
             val joined = plainStructured.line.joinToString("\n") { it.value }.trim()
             if (joined.isNotBlank()) {
-                val parsed = LrcParser.parse(joined, source = "OpenSubsonic")
+                val parsed = LrcParser.parse(
+                    rawText = joined,
+                    source = "OpenSubsonic",
+                    attribution = LyricsAttribution(source = "OpenSubsonic"),
+                )
                 if (parsed !is Lyrics.Empty) return@runCatching parsed
             }
         }
@@ -191,7 +210,11 @@ class LibraryRepositoryImpl @Inject constructor(
             api.getLyrics(artist = song.artist, title = song.title).requireOk().lyrics?.value
         }.getOrNull()
 
-        LrcParser.parse(legacy, source = "Subsonic")
+        LrcParser.parse(
+            rawText = legacy,
+            source = "Subsonic",
+            attribution = LyricsAttribution(source = "Subsonic"),
+        )
     }
 
     override suspend fun scrobble(songId: String, submission: Boolean): Result<Unit> = runCatching {
