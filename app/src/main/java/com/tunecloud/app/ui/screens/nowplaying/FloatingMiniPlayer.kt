@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -31,7 +32,6 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,12 +44,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -77,7 +74,6 @@ fun FloatingMiniPlayer(
 ) {
     val song = playbackState.currentSong ?: return
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
 
@@ -114,19 +110,11 @@ fun FloatingMiniPlayer(
         ),
         label = "miniHeartScale",
     )
-    val waveAmp by animateFloatAsState(
-        targetValue = if (playbackState.isPlaying) 0.7f else 0f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "miniWaveAmp",
-    )
-
     val progress = if (playbackState.durationMs > 0L) {
         (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
-
-    val strokePx = with(density) { 2.5.dp.toPx() }
 
     with(sharedTransitionScope) {
         Surface(
@@ -188,10 +176,25 @@ fun FloatingMiniPlayer(
             shadowElevation = 12.dp,
         ) {
             Column {
+                // Clean straight progress bar along the top edge (zero wavy artifacts)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(Color.White.copy(alpha = 0.08f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(2.5.dp)
+                            .background(dynamicColors.accent),
+                    )
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 7.dp),
+                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     CoverArtwork(
@@ -301,23 +304,6 @@ fun FloatingMiniPlayer(
                         )
                     }
                 }
-
-                LinearWavyProgressIndicator(
-                    progress = { progress },
-                    color = dynamicColors.accent,
-                    trackColor = Color.White.copy(alpha = 0.10f),
-                    stroke = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    trackStroke = Stroke(width = strokePx, cap = StrokeCap.Round),
-                    amplitude = { waveAmp },
-                    wavelength = 18.dp,
-                    waveSpeed = if (playbackState.isPlaying) 14.dp else 0.dp,
-                    stopSize = 0.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp)
-                        .height(5.dp),
-                )
-                Spacer(Modifier.height(3.dp))
             }
         }
     }

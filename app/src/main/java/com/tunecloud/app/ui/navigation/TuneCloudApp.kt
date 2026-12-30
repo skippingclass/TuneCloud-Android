@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -22,23 +23,26 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -71,7 +75,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.tunecloud.app.domain.model.NavBarStyle
 import com.tunecloud.app.domain.model.ServerConfig
 import com.tunecloud.app.domain.model.UserSettings
 import com.tunecloud.app.domain.repository.AuthRepository
@@ -234,11 +237,16 @@ private fun AuthenticatedAppShell(
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
-    val showBottomBar = currentDest != null && (
-        currentDest.hasRoute<HomeRoute>() ||
-            currentDest.hasRoute<LibraryRoute>() ||
-            currentDest.hasRoute<SearchRoute>()
-        )
+    // Keep the floating nav pill visible on detail screens too (only hide on Settings)
+    val showBottomBar = currentDest != null && !currentDest.hasRoute<SettingsRoute>()
+    var lastTopTabIndex by remember { mutableStateOf(0) }
+    val activeTabIndex = when {
+        currentDest == null -> lastTopTabIndex
+        currentDest.hasRoute<HomeRoute>() -> 0.also { lastTopTabIndex = 0 }
+        currentDest.hasRoute<SearchRoute>() -> 1.also { lastTopTabIndex = 1 }
+        currentDest.hasRoute<LibraryRoute>() -> 2.also { lastTopTabIndex = 2 }
+        else -> lastTopTabIndex
+    }
 
     val bottomPadding = PaddingValues(
         bottom = when {
@@ -358,15 +366,13 @@ private fun AuthenticatedAppShell(
                 }
             }
 
-            // Floating Mini Player + Design Lab switchable Bottom Navigation Bar
-            val isDocked = settings.navBarStyle == NavBarStyle.DOCKED_TUNECLOUD
+            // Floating Mini Player + Floating Pill Nav Bar with TuneCloud-style sliding capsule!
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .then(
-                        if (isDocked) Modifier else Modifier.navigationBarsPadding().padding(bottom = 8.dp)
-                    ),
+                    .navigationBarsPadding()
+                    .padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 AnimatedVisibility(
@@ -391,11 +397,6 @@ private fun AuthenticatedAppShell(
                         onSkipNext = { rootViewModel.playerController.skipNext() },
                         onSkipPrevious = { rootViewModel.playerController.skipPrevious() },
                         onToggleStar = { rootViewModel.playerController.toggleCurrentSongStar() },
-                        modifier = if (isDocked && !showBottomBar) {
-                            Modifier.navigationBarsPadding().padding(bottom = 8.dp)
-                        } else {
-                            Modifier
-                        },
                     )
                 }
 
@@ -404,35 +405,53 @@ private fun AuthenticatedAppShell(
                     enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                     exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
                 ) {
-                    val destSnapshot = currentDest
-                    if (isDocked) {
-                        Column(
+                    Surface(
+                        shape = RoundedCornerShape(26.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
+                        border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
+                        shadowElevation = 10.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.96f))
-                                .navigationBarsPadding(),
+                                .padding(6.dp)
+                                .height(54.dp),
                         ) {
-                            HorizontalDivider(thickness = 0.6.dp, color = LocalHairlineBorder.current)
-                            Row(
+                            val tabCount = topDestinations.size
+                            val slotWidth = maxWidth / tabCount
+                            val indicatorOffset by animateDpAsState(
+                                targetValue = slotWidth * activeTabIndex,
+                                animationSpec = spring(
+                                    dampingRatio = 0.78f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "navSlidingPill",
+                            )
+
+                            // Sliding TuneCloud-style glass/tonal capsule indicator
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                    .offset(x = indicatorOffset)
+                                    .width(slotWidth)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                topDestinations.forEach { dest ->
-                                    val selected = destSnapshot != null && when (dest.route) {
-                                        HomeRoute -> destSnapshot.hasRoute<HomeRoute>()
-                                        LibraryRoute -> destSnapshot.hasRoute<LibraryRoute>()
-                                        SearchRoute -> destSnapshot.hasRoute<SearchRoute>()
-                                        else -> false
-                                    }
+                                topDestinations.forEachIndexed { index, dest ->
                                     ExpressiveNavPillItem(
                                         icon = dest.icon,
                                         label = dest.label,
-                                        selected = selected,
-                                        showPillBg = false,
+                                        selected = index == activeTabIndex,
                                         onClick = {
+                                            lastTopTabIndex = index
                                             navController.navigate(dest.route) {
                                                 popUpTo(navController.graph.findStartDestination().id) {
                                                     saveState = true
@@ -441,50 +460,9 @@ private fun AuthenticatedAppShell(
                                                 restoreState = true
                                             }
                                         },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(26.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f),
-                            border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
-                            shadowElevation = 10.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                topDestinations.forEach { dest ->
-                                    val selected = destSnapshot != null && when (dest.route) {
-                                        HomeRoute -> destSnapshot.hasRoute<HomeRoute>()
-                                        LibraryRoute -> destSnapshot.hasRoute<LibraryRoute>()
-                                        SearchRoute -> destSnapshot.hasRoute<SearchRoute>()
-                                        else -> false
-                                    }
-                                    ExpressiveNavPillItem(
-                                        icon = dest.icon,
-                                        label = dest.label,
-                                        selected = selected,
-                                        showPillBg = true,
-                                        onClick = {
-                                            navController.navigate(dest.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
-                                                }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight(),
                                     )
                                 }
                             }
@@ -517,19 +495,9 @@ private fun ExpressiveNavPillItem(
     icon: ImageVector,
     label: String,
     selected: Boolean,
-    showPillBg: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pillBg by animateColorAsState(
-        targetValue = if (selected && showPillBg) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "navPillBg",
-    )
     val contentColor by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primary
@@ -548,9 +516,7 @@ private fun ExpressiveNavPillItem(
         label = "navIconScale",
     )
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = pillBg,
+    Column(
         modifier = modifier
             .clip(RoundedCornerShape(20.dp))
             .clickable(
@@ -558,34 +524,28 @@ private fun ExpressiveNavPillItem(
                 indication = null,
                 onClick = onClick,
             ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = contentColor,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 7.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = contentColor,
-                modifier = Modifier
-                    .size(22.dp)
-                    .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    },
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                ),
-                color = contentColor,
-                maxLines = 1,
-            )
-        }
+                .size(22.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            ),
+            color = contentColor,
+            maxLines = 1,
+        )
     }
 }

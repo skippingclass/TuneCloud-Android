@@ -375,7 +375,7 @@ fun HomeScreen(
                 if (state.recentAlbums.isNotEmpty()) {
                     item(key = "recent") {
                         AlbumCarouselSection(
-                            title = "Вернуться к прослушиванию",
+                            title = "Вы слушали",
                             icon = Icons.Rounded.History,
                             actionLabel = "Библиотека",
                             onActionClick = onOpenLibrary,
