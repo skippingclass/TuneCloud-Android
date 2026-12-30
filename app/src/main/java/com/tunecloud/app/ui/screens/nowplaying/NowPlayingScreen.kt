@@ -410,7 +410,7 @@ fun NowPlayingScreen(
                                 lyricsState = lyricsState,
                                 dynamicColors = dynamicColors,
                                 coverUrlProvider = { id, sz -> viewModel.coverUrl(id, sz) },
-                                sharedTransitionScope = sharedScope,
+                                sharedTransitionScope = sharedTransitionScope,
                                 animatedVisibilityScope = animatedVisibilityScope,
                                 onSeekFraction = { frac ->
                                     viewModel.playerController.seekTo((frac * playback.durationMs).toLong())
