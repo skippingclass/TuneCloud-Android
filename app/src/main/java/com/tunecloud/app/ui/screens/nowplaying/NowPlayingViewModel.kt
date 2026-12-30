@@ -1,0 +1,102 @@
+package com.tunecloud.app.ui.screens.nowplaying
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.domain.model.Lyrics
+import com.tunecloud.app.domain.model.Playlist
+import com.tunecloud.app.domain.model.Song
+import com.tunecloud.app.domain.repository.AuthRepository
+import com.tunecloud.app.domain.repository.LibraryRepository
+import com.tunecloud.app.player.PlayerController
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class LyricsUiState(
+    val songId: String? = null,
+    val isLoading: Boolean = false,
+    val lyrics: Lyrics = Lyrics.Empty,
+)
+
+@HiltViewModel
+class NowPlayingViewModel @Inject constructor(
+    val playerController: PlayerController,
+    private val authRepository: AuthRepository,
+    private val libraryRepository: LibraryRepository,
+) : ViewModel() {
+
+    private val _lyricsState = MutableStateFlow(LyricsUiState())
+    val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
+
+    private val _playlists = MutableStateFlow<List<Playlist>>(emptyList())
+    val playlists: StateFlow<List<Playlist>> = _playlists.asStateFlow()
+
+    private val _feedbackMessage = MutableStateFlow<String?>(null)
+    val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            playerController.state
+                .distinctUntilChangedBy { it.currentSong?.id }
+                .collect { st ->
+                    val song = st.currentSong
+                    if (song == null) {
+                        _lyricsState.value = LyricsUiState()
+                    } else {
+                        loadLyricsFor(song)
+                    }
+                }
+        }
+        refreshPlaylists()
+    }
+
+    fun coverUrl(coverArtId: String?, size: Int = 900): String? =
+        authRepository.buildCoverArtUrl(coverArtId, size)
+
+    fun refreshPlaylists() {
+        viewModelScope.launch {
+            libraryRepository.getPlaylists().onSuccess { _playlists.value = it }
+        }
+    }
+
+    fun addCurrentSongToPlaylist(playlistId: String) {
+        val song = playerController.state.value.currentSong ?: return
+        viewModelScope.launch {
+            libraryRepository.addSongsToPlaylist(playlistId, listOf(song.id)).onSuccess {
+                _feedbackMessage.value = "Добавлено в плейлист"
+                refreshPlaylists()
+            }
+        }
+    }
+
+    fun createPlaylistWithSongs(name: String, songs: List<Song>) {
+        if (name.isBlank() || songs.isEmpty()) return
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(name, songs.map { it.id }).onSuccess {
+                _feedbackMessage.value = "Плейлист «${name.trim()}» создан"
+                refreshPlaylists()
+            }
+        }
+    }
+
+    fun clearFeedback() {
+        _feedbackMessage.value = null
+    }
+
+    private fun loadLyricsFor(song: Song) {
+        viewModelScope.launch {
+            _lyricsState.value = LyricsUiState(songId = song.id, isLoading = true)
+            val result = libraryRepository.getLyrics(song).getOrDefault(Lyrics.Empty)
+            if (playerController.state.value.currentSong?.id == song.id) {
+                _lyricsState.update {
+                    it.copy(isLoading = false, lyrics = result)
+                }
+            }
+        }
+    }
+}

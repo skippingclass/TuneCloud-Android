@@ -1,0 +1,355 @@
+package com.tunecloud.app.ui.screens.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.domain.model.Album
+import com.tunecloud.app.domain.model.Playlist
+import com.tunecloud.app.domain.model.Song
+import com.tunecloud.app.domain.repository.AuthRepository
+import com.tunecloud.app.domain.repository.LibraryRepository
+import com.tunecloud.app.player.PlayerController
+import com.tunecloud.app.ui.components.AddToPlaylistDialog
+import com.tunecloud.app.ui.components.AudioQualityPill
+import com.tunecloud.app.ui.components.CoverArtwork
+import com.tunecloud.app.ui.components.SongActionsBottomSheet
+import com.tunecloud.app.ui.components.SongListRow
+import com.tunecloud.app.ui.components.formatDurationSec
+import com.tunecloud.app.ui.theme.rememberDynamicPlayerColors
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class AlbumDetailUiState(
+    val isLoading: Boolean = true,
+    val album: Album? = null,
+    val playlists: List<Playlist> = emptyList(),
+    val error: String? = null,
+)
+
+@HiltViewModel
+class AlbumDetailViewModel @Inject constructor(
+    private val libraryRepository: LibraryRepository,
+    private val authRepository: AuthRepository,
+    val playerController: PlayerController,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(AlbumDetailUiState())
+    val uiState: StateFlow<AlbumDetailUiState> = _uiState.asStateFlow()
+
+    fun coverUrl(id: String?, size: Int = 800): String? = authRepository.buildCoverArtUrl(id, size)
+
+    fun load(albumId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+            libraryRepository.getAlbum(albumId).fold(
+                onSuccess = { album -> _uiState.update { it.copy(album = album, isLoading = false) } },
+                onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
+            )
+            libraryRepository.getPlaylists().onSuccess { pls ->
+                _uiState.update { it.copy(playlists = pls) }
+            }
+        }
+    }
+
+    fun toggleAlbumStar() {
+        val album = _uiState.value.album ?: return
+        val next = !album.starred
+        _uiState.update { it.copy(album = album.copy(starred = next)) }
+        viewModelScope.launch {
+            libraryRepository.toggleStar(albumId = album.id, currentlyStarred = album.starred)
+        }
+    }
+
+    fun toggleSongStar(song: Song) {
+        val next = !song.starred
+        _uiState.update { st ->
+            st.copy(
+                album = st.album?.copy(
+                    songs = st.album.songs.map { if (it.id == song.id) it.copy(starred = next) else it }
+                )
+            )
+        }
+        playerController.updateSongStarState(song.id, next)
+        viewModelScope.launch {
+            libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+        }
+    }
+
+    fun addSongToPlaylist(playlistId: String, songId: String) {
+        viewModelScope.launch { libraryRepository.addSongsToPlaylist(playlistId, listOf(songId)) }
+    }
+
+    fun createPlaylistWithSong(name: String, songId: String) {
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(name, listOf(songId)).onSuccess {
+                libraryRepository.getPlaylists().onSuccess { pls ->
+                    _uiState.update { it.copy(playlists = pls) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AlbumDetailScreen(
+    albumId: String,
+    onBack: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    bottomContentPadding: PaddingValues,
+    viewModel: AlbumDetailViewModel = hiltViewModel(),
+) {
+    LaunchedEffect(albumId) { viewModel.load(albumId) }
+
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val playback by viewModel.playerController.state.collectAsStateWithLifecycle()
+    var activeSongMenu by remember { mutableStateOf<Song?>(null) }
+    var songForPlaylist by remember { mutableStateOf<Song?>(null) }
+
+    val album = state.album
+    val artColors = rememberDynamicPlayerColors(
+        coverArtId = album?.coverArtId,
+        coverArtUrl = viewModel.coverUrl(album?.coverArtId, 300),
+    )
+
+    if (state.isLoading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularWavyProgressIndicator()
+        }
+        return
+    }
+
+    if (album == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(state.error ?: "Не удалось загрузить альбом")
+        }
+        return
+    }
+
+    val groupedByDisc = remember(album.songs) { album.songs.groupBy { it.discNumber }.toSortedMap() }
+    val showDiscHeaders = groupedByDisc.size > 1
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            bottom = bottomContentPadding.calculateBottomPadding() + 28.dp,
+        ),
+    ) {
+        item(key = "hero") {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                artColors.backgroundTop.copy(alpha = 0.85f),
+                                MaterialTheme.colorScheme.background,
+                            )
+                        )
+                    )
+                    .padding(bottom = 18.dp),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Назад")
+                        }
+                        IconButton(onClick = viewModel::toggleAlbumStar) {
+                            Icon(
+                                imageVector = if (album.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                contentDescription = "Избранное",
+                                tint = if (album.starred) artColors.accent else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+
+                    CoverArtwork(
+                        coverArtId = album.coverArtId,
+                        coverArtUrl = viewModel.coverUrl(album.coverArtId, 900),
+                        contentDescription = album.title,
+                        shape = MaterialTheme.shapes.large,
+                        sizePx = 900,
+                        modifier = Modifier.size(228.dp),
+                    )
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Text(
+                        text = album.title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = album.artist,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = artColors.accent,
+                        modifier = Modifier
+                            .clickable(enabled = !album.artistId.isNullOrBlank()) {
+                                album.artistId?.let(onOpenArtist)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = listOfNotNull(
+                            album.year?.toString(),
+                            album.genre?.takeIf { it.isNotBlank() },
+                            "${album.songs.size} треков",
+                            formatDurationSec(album.durationSec),
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    album.songs.firstOrNull()?.audioQuality?.let { q ->
+                        Spacer(Modifier.height(10.dp))
+                        AudioQualityPill(quality = q, accentColor = artColors.accent)
+                    }
+
+                    Spacer(Modifier.height(18.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = { viewModel.playerController.playSongs(album.songs, 0, shuffle = false) },
+                            enabled = album.songs.isNotEmpty(),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Играть")
+                        }
+                        FilledTonalButton(
+                            onClick = { viewModel.playerController.playSongs(album.songs, 0, shuffle = true) },
+                            enabled = album.songs.isNotEmpty(),
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Icon(Icons.Rounded.Shuffle, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Перемешать")
+                        }
+                    }
+                }
+            }
+        }
+
+        groupedByDisc.forEach { (discNum, discSongs) ->
+            if (showDiscHeaders) {
+                item(key = "disc_$discNum") {
+                    Text(
+                        text = "Диск $discNum",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 6.dp),
+                    )
+                }
+            }
+            itemsIndexed(discSongs, key = { idx, s -> "${discNum}_${s.id}_$idx" }) { _, song ->
+                val globalIndex = album.songs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
+                SongListRow(
+                    song = song,
+                    coverUrl = viewModel.coverUrl(song.coverArtId, 200),
+                    isCurrent = playback.currentSong?.id == song.id,
+                    showCover = false,
+                    onClick = { viewModel.playerController.playSongs(album.songs, globalIndex) },
+                    onMoreClick = { activeSongMenu = song },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+        }
+    }
+
+    activeSongMenu?.let { song ->
+        SongActionsBottomSheet(
+            song = song,
+            coverUrl = viewModel.coverUrl(song.coverArtId, 240),
+            onDismiss = { activeSongMenu = null },
+            onPlayNext = { viewModel.playerController.playNext(song) },
+            onAddToQueue = { viewModel.playerController.addToQueue(song) },
+            onToggleStar = { viewModel.toggleSongStar(song) },
+            onAddToPlaylist = { songForPlaylist = song },
+            onOpenArtist = song.artistId?.let { id -> { onOpenArtist(id) } },
+        )
+    }
+
+    songForPlaylist?.let { song ->
+        AddToPlaylistDialog(
+            playlists = state.playlists,
+            onDismiss = { songForPlaylist = null },
+            onSelectPlaylist = { pl -> viewModel.addSongToPlaylist(pl.id, song.id) },
+            onCreatePlaylist = { name -> viewModel.createPlaylistWithSong(name, song.id) },
+        )
+    }
+}

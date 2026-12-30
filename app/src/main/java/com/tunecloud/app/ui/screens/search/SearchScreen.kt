@@ -1,0 +1,381 @@
+package com.tunecloud.app.ui.screens.search
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.domain.model.Playlist
+import com.tunecloud.app.domain.model.SearchResults
+import com.tunecloud.app.domain.model.Song
+import com.tunecloud.app.domain.repository.AuthRepository
+import com.tunecloud.app.domain.repository.LibraryRepository
+import com.tunecloud.app.player.PlayerController
+import com.tunecloud.app.ui.components.AddToPlaylistDialog
+import com.tunecloud.app.ui.components.AlbumCard
+import com.tunecloud.app.ui.components.ArtistRow
+import com.tunecloud.app.ui.components.SongActionsBottomSheet
+import com.tunecloud.app.ui.components.SongListRow
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class SearchUiState(
+    val query: String = "",
+    val isSearching: Boolean = false,
+    val results: SearchResults = SearchResults(),
+    val history: List<String> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
+    val error: String? = null,
+)
+
+@OptIn(FlowPreview::class)
+@HiltViewModel
+class SearchViewModel @Inject constructor(
+    private val libraryRepository: LibraryRepository,
+    private val authRepository: AuthRepository,
+    val playerController: PlayerController,
+) : ViewModel() {
+
+    private val queryFlow = MutableStateFlow("")
+    private val _uiState = MutableStateFlow(SearchUiState())
+    val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            libraryRepository.observeSearchHistory().collect { history ->
+                _uiState.update { it.copy(history = history) }
+            }
+        }
+        viewModelScope.launch {
+            libraryRepository.getPlaylists().onSuccess { pls ->
+                _uiState.update { it.copy(playlists = pls) }
+            }
+        }
+        viewModelScope.launch {
+            queryFlow
+                .debounce(300L)
+                .distinctUntilChanged()
+                .collectLatest { q ->
+                    if (q.isBlank()) {
+                        _uiState.update { it.copy(results = SearchResults(), isSearching = false, error = null) }
+                    } else {
+                        performSearch(q)
+                    }
+                }
+        }
+    }
+
+    fun coverUrl(id: String?, size: Int = 400): String? = authRepository.buildCoverArtUrl(id, size)
+
+    fun onQueryChange(newQuery: String) {
+        _uiState.update { it.copy(query = newQuery) }
+        queryFlow.value = newQuery
+    }
+
+    fun selectHistoryQuery(q: String) {
+        onQueryChange(q)
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { libraryRepository.clearSearchHistory() }
+    }
+
+    fun toggleSongStar(song: Song) {
+        val next = !song.starred
+        _uiState.update { st ->
+            st.copy(
+                results = st.results.copy(
+                    songs = st.results.songs.map { if (it.id == song.id) it.copy(starred = next) else it }
+                )
+            )
+        }
+        playerController.updateSongStarState(song.id, next)
+        viewModelScope.launch {
+            libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+        }
+    }
+
+    fun addSongToPlaylist(playlistId: String, songId: String) {
+        viewModelScope.launch { libraryRepository.addSongsToPlaylist(playlistId, listOf(songId)) }
+    }
+
+    fun createPlaylistWithSong(name: String, songId: String) {
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(name, listOf(songId)).onSuccess {
+                libraryRepository.getPlaylists().onSuccess { pls ->
+                    _uiState.update { it.copy(playlists = pls) }
+                }
+            }
+        }
+    }
+
+    private suspend fun performSearch(query: String) {
+        _uiState.update { it.copy(isSearching = true, error = null) }
+        libraryRepository.search(query).fold(
+            onSuccess = { res ->
+                if (!res.isEmpty) {
+                    libraryRepository.recordSearchQuery(query)
+                }
+                _uiState.update { it.copy(results = res, isSearching = false) }
+            },
+            onFailure = { e ->
+                _uiState.update { it.copy(isSearching = false, error = e.message) }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SearchScreen(
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String) -> Unit,
+    bottomContentPadding: PaddingValues,
+    viewModel: SearchViewModel = hiltViewModel(),
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val playbackState by viewModel.playerController.state.collectAsStateWithLifecycle()
+    var activeSongMenu by remember { mutableStateOf<Song?>(null) }
+    var songForPlaylist by remember { mutableStateOf<Song?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text(
+            text = "Поиск",
+            style = MaterialTheme.typography.headlineLarge,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp),
+        )
+
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = viewModel::onQueryChange,
+            placeholder = { Text("Треки, альбомы, артисты...") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (state.query.isNotEmpty()) {
+                    IconButton(onClick = { viewModel.onQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Очистить")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(50),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        when {
+            state.isSearching -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularWavyProgressIndicator()
+                }
+            }
+
+            state.query.isBlank() -> {
+                if (state.history.isNotEmpty()) {
+                    Column(modifier = Modifier.padding(horizontal = 20.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Недавние запросы", style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = viewModel::clearHistory) {
+                                Text("Очистить")
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            state.history.forEach { term ->
+                                AssistChip(
+                                    onClick = { viewModel.selectHistoryQuery(term) },
+                                    label = { Text(term) },
+                                    leadingIcon = {
+                                        Icon(
+                                            Icons.Rounded.History,
+                                            contentDescription = null,
+                                            modifier = Modifier.height(16.dp),
+                                        )
+                                    },
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Введи запрос для поиска по серверу",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            state.results.isEmpty -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = state.error ?: "Ничего не найдено по запросу «${state.query}»",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(
+                        bottom = bottomContentPadding.calculateBottomPadding() + 24.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    if (state.results.artists.isNotEmpty()) {
+                        item(key = "sec_artists") {
+                            Text(
+                                text = "Артисты",
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                        }
+                        items(state.results.artists.take(5), key = { "ar_${it.id}" }) { artist ->
+                            ArtistRow(
+                                artist = artist,
+                                coverUrl = viewModel.coverUrl(artist.coverArtId, 240),
+                                onClick = { onOpenArtist(artist.id) },
+                            )
+                        }
+                    }
+
+                    if (state.results.albums.isNotEmpty()) {
+                        item(key = "sec_albums") {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Альбомы",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    modifier = Modifier.padding(horizontal = 20.dp),
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    items(state.results.albums, key = { "al_${it.id}" }) { album ->
+                                        AlbumCard(
+                                            album = album,
+                                            coverUrl = viewModel.coverUrl(album.coverArtId, 440),
+                                            onClick = { onOpenAlbum(album.id) },
+                                            modifier = Modifier.width(148.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.results.songs.isNotEmpty()) {
+                        item(key = "sec_songs") {
+                            Text(
+                                text = "Треки",
+                                style = MaterialTheme.typography.titleLarge,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                        }
+                        itemsIndexed(state.results.songs, key = { idx, s -> "so_${s.id}_$idx" }) { index, song ->
+                            SongListRow(
+                                song = song,
+                                coverUrl = viewModel.coverUrl(song.coverArtId, 200),
+                                isCurrent = playbackState.currentSong?.id == song.id,
+                                onClick = {
+                                    viewModel.playerController.playSongs(state.results.songs, index)
+                                },
+                                onMoreClick = { activeSongMenu = song },
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    activeSongMenu?.let { song ->
+        SongActionsBottomSheet(
+            song = song,
+            coverUrl = viewModel.coverUrl(song.coverArtId, 240),
+            onDismiss = { activeSongMenu = null },
+            onPlayNext = { viewModel.playerController.playNext(song) },
+            onAddToQueue = { viewModel.playerController.addToQueue(song) },
+            onToggleStar = { viewModel.toggleSongStar(song) },
+            onAddToPlaylist = { songForPlaylist = song },
+            onOpenAlbum = song.albumId?.let { id -> { onOpenAlbum(id) } },
+            onOpenArtist = song.artistId?.let { id -> { onOpenArtist(id) } },
+        )
+    }
+
+    songForPlaylist?.let { song ->
+        AddToPlaylistDialog(
+            playlists = state.playlists,
+            onDismiss = { songForPlaylist = null },
+            onSelectPlaylist = { pl -> viewModel.addSongToPlaylist(pl.id, song.id) },
+            onCreatePlaylist = { name -> viewModel.createPlaylistWithSong(name, song.id) },
+        )
+    }
+}

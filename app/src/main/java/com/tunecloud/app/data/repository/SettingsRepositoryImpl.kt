@@ -1,0 +1,35 @@
+package com.tunecloud.app.data.repository
+
+import com.tunecloud.app.data.local.AppPreferences
+import com.tunecloud.app.domain.model.GridDensity
+import com.tunecloud.app.domain.model.StreamQuality
+import com.tunecloud.app.domain.model.ThemeMode
+import com.tunecloud.app.domain.model.UserSettings
+import com.tunecloud.app.domain.repository.SettingsRepository
+import kotlinx.coroutines.flow.Flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class SettingsRepositoryImpl @Inject constructor(
+    private val preferences: AppPreferences,
+) : SettingsRepository {
+
+    override val settings: Flow<UserSettings> = preferences.userSettings
+
+    override suspend fun getSettings(): UserSettings = preferences.getUserSettings()
+
+    override suspend fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
+
+    override suspend fun setUseDynamicWallpaperColors(enabled: Boolean) =
+        preferences.setUseDynamicWallpaperColors(enabled)
+
+    override suspend fun setStreamQuality(quality: StreamQuality) =
+        preferences.setStreamQuality(quality)
+
+    override suspend fun setAudioCacheMaxMb(maxMb: Int) =
+        preferences.setAudioCacheMaxMb(maxMb)
+
+    override suspend fun setGridDensity(density: GridDensity) =
+        preferences.setGridDensity(density)
+}

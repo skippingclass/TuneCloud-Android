@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized sound-wave cloud + music note emblem -->
+    <path
+        android:fillColor="#FF9BB2FF"
+        android:pathData="M45,34 L69,28 C71.2,27.5 73,29.1 73,31.4 L73,63.5 C73,68.8 68.5,73 63,73 C57.5,73 53,68.8 53,63.5 C53,58.2 57.5,54 63,54 C65.1,54 67,54.6 68.5,55.7 L68.5,38.4 L49.5,43.1 L49.5,67.5 C49.5,72.8 45,77 39.5,77 C34,77 29.5,72.8 29.5,67.5 C29.5,62.2 34,58 39.5,58 C41.6,58 43.5,58.6 45,59.7 Z" />
+</vector>

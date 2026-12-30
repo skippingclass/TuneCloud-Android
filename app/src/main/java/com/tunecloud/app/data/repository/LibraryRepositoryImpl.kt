@@ -1,0 +1,219 @@
+package com.tunecloud.app.data.repository
+
+import com.tunecloud.app.data.api.LrcParser
+import com.tunecloud.app.data.api.OpenSubsonicApi
+import com.tunecloud.app.data.local.SearchHistoryDao
+import com.tunecloud.app.data.local.SearchHistoryEntity
+import com.tunecloud.app.domain.model.Album
+import com.tunecloud.app.domain.model.AlbumListType
+import com.tunecloud.app.domain.model.Artist
+import com.tunecloud.app.domain.model.LyricLine
+import com.tunecloud.app.domain.model.Lyrics
+import com.tunecloud.app.domain.model.Playlist
+import com.tunecloud.app.domain.model.RemotePlayQueue
+import com.tunecloud.app.domain.model.ScanStatus
+import com.tunecloud.app.domain.model.SearchResults
+import com.tunecloud.app.domain.model.Song
+import com.tunecloud.app.domain.model.StarredContent
+import com.tunecloud.app.domain.repository.LibraryRepository
+import kotlinx.coroutines.flow.Flow
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class LibraryRepositoryImpl @Inject constructor(
+    private val api: OpenSubsonicApi,
+    private val searchHistoryDao: SearchHistoryDao,
+) : LibraryRepository {
+
+    override suspend fun getAlbumList(type: AlbumListType, size: Int, offset: Int): Result<List<Album>> =
+        runCatching {
+            api.getAlbumList2(type.apiValue, size, offset)
+                .requireOk()
+                .albumList2?.album.orEmpty()
+                .map { it.toDomain() }
+        }
+
+    override suspend fun getArtists(): Result<List<Artist>> = runCatching {
+        api.getArtists()
+            .requireOk()
+            .artists?.index.orEmpty()
+            .flatMap { it.artist }
+            .map { it.toDomain() }
+    }
+
+    override suspend fun getArtist(id: String): Result<Artist> = runCatching {
+        api.getArtist(id)
+            .requireOk()
+            .artist?.toDomain()
+            ?: error("Артист не найден")
+    }
+
+    override suspend fun getAlbum(id: String): Result<Album> = runCatching {
+        api.getAlbum(id)
+            .requireOk()
+            .album?.toDomain()
+            ?: error("Альбом не найден")
+    }
+
+    override suspend fun getSong(id: String): Result<Song> = runCatching {
+        api.getSong(id)
+            .requireOk()
+            .song?.toDomain()
+            ?: error("Трек не найден")
+    }
+
+    override suspend fun getRandomSongs(size: Int): Result<List<Song>> = runCatching {
+        api.getRandomSongs(size)
+            .requireOk()
+            .randomSongs?.song.orEmpty()
+            .map { it.toDomain() }
+    }
+
+    override suspend fun getStarred(): Result<StarredContent> = runCatching {
+        api.getStarred2()
+            .requireOk()
+            .starred2?.toDomain()
+            ?: StarredContent()
+    }
+
+    override suspend fun search(query: String): Result<SearchResults> = runCatching {
+        if (query.isBlank()) return@runCatching SearchResults()
+        api.search3(query = query.trim())
+            .requireOk()
+            .searchResult3?.toDomain()
+            ?: SearchResults()
+    }
+
+    override suspend fun toggleStar(
+        songId: String?,
+        albumId: String?,
+        artistId: String?,
+        currentlyStarred: Boolean,
+    ): Result<Unit> = runCatching {
+        if (currentlyStarred) {
+            api.unstar(songId = songId, albumId = albumId, artistId = artistId).requireOk()
+        } else {
+            api.star(songId = songId, albumId = albumId, artistId = artistId).requireOk()
+        }
+    }
+
+    override suspend fun getPlaylists(): Result<List<Playlist>> = runCatching {
+        api.getPlaylists()
+            .requireOk()
+            .playlists?.playlist.orEmpty()
+            .map { it.toDomain() }
+    }
+
+    override suspend fun getPlaylist(id: String): Result<Playlist> = runCatching {
+        api.getPlaylist(id)
+            .requireOk()
+            .playlist?.toDomain()
+            ?: error("Плейлист не найден")
+    }
+
+    override suspend fun createPlaylist(name: String, songIds: List<String>): Result<Playlist> =
+        runCatching {
+            val resp = api.createPlaylist(name = name.trim(), songIds = songIds).requireOk()
+            resp.playlist?.toDomain() ?: Playlist(id = "", name = name.trim(), songCount = songIds.size)
+        }
+
+    override suspend fun addSongsToPlaylist(playlistId: String, songIds: List<String>): Result<Unit> =
+        runCatching {
+            api.updatePlaylist(playlistId = playlistId, songIdsToAdd = songIds).requireOk()
+        }
+
+    override suspend fun removeSongFromPlaylist(playlistId: String, indexToRemove: Int): Result<Unit> =
+        runCatching {
+            api.updatePlaylist(
+                playlistId = playlistId,
+                songIndicesToRemove = listOf(indexToRemove),
+            ).requireOk()
+        }
+
+    override suspend fun renamePlaylist(playlistId: String, newName: String): Result<Unit> =
+        runCatching {
+            api.updatePlaylist(playlistId = playlistId, name = newName.trim()).requireOk()
+        }
+
+    override suspend fun deletePlaylist(playlistId: String): Result<Unit> = runCatching {
+        api.deletePlaylist(playlistId).requireOk()
+    }
+
+    override suspend fun getLyrics(song: Song): Result<Lyrics> = runCatching {
+        // 1. Prefer OpenSubsonic getLyricsBySongId (returns structured synced/plain lyrics)
+        val structured = runCatching {
+            api.getLyricsBySongId(song.id).requireOk().lyricsList?.structuredLyrics.orEmpty()
+        }.getOrDefault(emptyList())
+
+        val syncedCandidate = structured.firstOrNull { it.synced && it.line.isNotEmpty() }
+        if (syncedCandidate != null) {
+            val offset = syncedCandidate.offset ?: 0L
+            val lines = syncedCandidate.line.mapNotNull { line ->
+                val start = line.start ?: return@mapNotNull null
+                LyricLine(startMs = (start + offset).coerceAtLeast(0L), text = line.value)
+            }.sortedBy { it.startMs }
+            if (lines.isNotEmpty()) {
+                return@runCatching Lyrics.Synced(lines = lines, source = "OpenSubsonic")
+            }
+        }
+
+        val plainStructured = structured.firstOrNull { it.line.isNotEmpty() }
+        if (plainStructured != null) {
+            val joined = plainStructured.line.joinToString("\n") { it.value }.trim()
+            if (joined.isNotBlank()) {
+                val parsed = LrcParser.parse(joined, source = "OpenSubsonic")
+                if (parsed !is Lyrics.Empty) return@runCatching parsed
+            }
+        }
+
+        // 2. Fallback to classic Subsonic getLyrics
+        val legacy = runCatching {
+            api.getLyrics(artist = song.artist, title = song.title).requireOk().lyrics?.value
+        }.getOrNull()
+
+        LrcParser.parse(legacy, source = "Subsonic")
+    }
+
+    override suspend fun scrobble(songId: String, submission: Boolean): Result<Unit> = runCatching {
+        api.scrobble(id = songId, submission = submission).requireOk()
+    }
+
+    override suspend fun savePlayQueue(
+        songIds: List<String>,
+        currentId: String?,
+        positionMs: Long,
+    ): Result<Unit> = runCatching {
+        if (songIds.isEmpty()) return@runCatching
+        api.savePlayQueue(
+            songIds = songIds,
+            currentId = currentId,
+            positionMs = positionMs.coerceAtLeast(0L),
+        ).requireOk()
+    }
+
+    override suspend fun getPlayQueue(): Result<RemotePlayQueue?> = runCatching {
+        api.getPlayQueue().requireOk().playQueue?.toDomain()
+    }
+
+    override suspend fun startScan(): Result<ScanStatus> = runCatching {
+        api.startScan().requireOk().scanStatus?.toDomain() ?: ScanStatus(scanning = true)
+    }
+
+    override suspend fun getScanStatus(): Result<ScanStatus> = runCatching {
+        api.getScanStatus().requireOk().scanStatus?.toDomain() ?: ScanStatus(scanning = false)
+    }
+
+    override fun observeSearchHistory(): Flow<List<String>> = searchHistoryDao.observeRecent()
+
+    override suspend fun recordSearchQuery(query: String) {
+        val clean = query.trim()
+        if (clean.length >= 2) {
+            searchHistoryDao.upsert(SearchHistoryEntity(query = clean))
+        }
+    }
+
+    override suspend fun clearSearchHistory() {
+        searchHistoryDao.clearAll()
+    }
+}
