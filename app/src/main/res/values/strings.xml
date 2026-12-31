@@ -89,6 +89,8 @@
     <!-- Album / Artist / Playlist Details -->
     <string name="album_load_error">Failed to load album</string>
     <string name="album_disc">Disc %1$d</string>
+    <string name="album_more_by_artist">More by %1$s</string>
+    <string name="album_see_discography">See discography</string>
     <string name="artist_not_found">Artist not found</string>
     <string name="artist_filter_all">All</string>
     <string name="artist_filter_albums">Albums</string>
@@ -112,6 +114,8 @@
     <string name="source_library">Playing from Library</string>
     <string name="source_search">Playing from Search</string>
     <string name="source_mix">Playing from Mix</string>
+    <string name="source_queue">Playing from</string>
+    <string name="source_queue_title">Queue</string>
     <string name="now_playing_add_to_playlist">Add to playlist</string>
     <string name="now_playing_lyrics">Lyrics</string>
     <string name="now_playing_sleep_timer">Sleep timer</string>
@@ -150,7 +154,7 @@
     <string name="feedback_added_to_queue">Added to queue: %1$s</string>
     <string name="feedback_playing_next">Playing next: %1$s</string>
     <string name="feedback_added_tracks_to_queue">Added %1$s tracks to queue</string>
-    <string name="swipe_to_queue_label">Play next</string>
+    <string name="swipe_to_queue_label">Add to queue</string>
     <string name="playlist_menu_title">Playlist options</string>
     <string name="playlist_add_all_to_queue">Add all to queue</string>
     <string name="playlist_delete_confirm_title">Delete playlist?</string>

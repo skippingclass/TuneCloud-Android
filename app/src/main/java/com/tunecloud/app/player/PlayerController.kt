@@ -52,6 +52,7 @@ enum class PlaybackSourceType(val headerLabel: String) {
     LIBRARY("Из библиотеки"),
     SEARCH("Из поиска"),
     MIX("Из микса"),
+    QUEUE("Из очереди"),
 }
 
 data class PlaybackSource(
@@ -68,6 +69,7 @@ data class PlayerNotice(
 data class PlaybackUiState(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
+    val queueUserQueuedFlags: List<Boolean> = emptyList(),
     val currentIndex: Int = -1,
     val playbackSource: PlaybackSource? = null,
     val isPlaying: Boolean = false,
@@ -79,7 +81,10 @@ data class PlaybackUiState(
     val sleepTimerRemainingMs: Long? = null,
     val activeStreamQuality: StreamQuality = StreamQuality.ORIGINAL,
     val errorMessage: String? = null,
-)
+) {
+    val isCurrentFromQueue: Boolean
+        get() = queueUserQueuedFlags.getOrNull(currentIndex) == true
+}
 
 @Singleton
 class PlayerController @Inject constructor(
@@ -247,8 +252,9 @@ class PlayerController @Inject constructor(
             if (index !in 0 until mc.mediaItemCount) return@launch
             if (mc.getMediaItemAt(index).mediaId != expectedSongId) return@launch
             val song = _state.value.queue.getOrNull(index)?.takeIf { it.id == expectedSongId } ?: return@launch
+            val wasQueued = SongMediaMapper.isUserQueued(mc.getMediaItemAt(index))
             val quality = settingsRepository.getSettings().streamQuality
-            val zeroItem = buildMediaItem(song, quality, timeOffsetSec = 0) ?: return@launch
+            val zeroItem = buildMediaItem(song, quality, timeOffsetSec = 0, userQueued = wasQueued) ?: return@launch
             if (index in 0 until mc.mediaItemCount && mc.getMediaItemAt(index).mediaId == expectedSongId) {
                 mc.replaceMediaItem(index, zeroItem)
             }
@@ -263,7 +269,10 @@ class PlayerController @Inject constructor(
         val posMs = _state.value.positionMs.coerceAtLeast(0L)
         val wasPlaying = mc.isPlaying
         val quality = settingsRepository.getSettings().streamQuality
-        val rebuilt = currentQueue.mapNotNull { buildMediaItem(it, quality, timeOffsetSec = 0) }
+        val queuedFlags = _state.value.queueUserQueuedFlags
+        val rebuilt = currentQueue.mapIndexedNotNull { idx, song ->
+            buildMediaItem(song, quality, timeOffsetSec = 0, userQueued = queuedFlags.getOrElse(idx) { false })
+        }
         if (rebuilt.isEmpty()) return
         val safeIdx = currentIdx.coerceIn(0, rebuilt.lastIndex)
         currentStreamOffsetMs = 0L
@@ -306,6 +315,7 @@ class PlayerController @Inject constructor(
             _state.update {
                 it.copy(
                     queue = songs,
+                    queueUserQueuedFlags = List(songs.size) { false },
                     currentIndex = safeIndex,
                     currentSong = songs.getOrNull(safeIndex),
                     playbackSource = source,
@@ -322,12 +332,41 @@ class PlayerController @Inject constructor(
         }
     }
 
+    /**
+     * Spotify-style FIFO "Add to Queue" staging zone:
+     * Inserts right after the current track AND any previously user-queued tracks,
+     * so swiping Track 1 then Track 2 plays [Current -> Track 1 -> Track 2 -> rest of context].
+     */
+    fun enqueueNext(song: Song) {
+        scope.launch {
+            val mc = requireController() ?: return@launch
+            val quality = settingsRepository.getSettings().streamQuality
+            val item = buildMediaItem(song, quality, userQueued = true) ?: return@launch
+            if (mc.mediaItemCount == 0) {
+                _state.update { it.copy(playbackSource = PlaybackSource(PlaybackSourceType.QUEUE, "")) }
+                mc.setMediaItem(item)
+                mc.prepare()
+                mc.play()
+            } else {
+                var insertIndex = (mc.currentMediaItemIndex + 1).coerceIn(0, mc.mediaItemCount)
+                while (insertIndex < mc.mediaItemCount && SongMediaMapper.isUserQueued(mc.getMediaItemAt(insertIndex))) {
+                    insertIndex++
+                }
+                mc.addMediaItem(insertIndex, item)
+            }
+            syncFromPlayer(mc, rebuildQueue = true)
+            scheduleQueueSync()
+            _notices.tryEmit(PlayerNotice(R.string.feedback_added_to_queue, song.title))
+        }
+    }
+
     fun playNext(song: Song) {
         scope.launch {
             val mc = requireController() ?: return@launch
             val quality = settingsRepository.getSettings().streamQuality
-            val item = buildMediaItem(song, quality) ?: return@launch
+            val item = buildMediaItem(song, quality, userQueued = true) ?: return@launch
             if (mc.mediaItemCount == 0) {
+                _state.update { it.copy(playbackSource = PlaybackSource(PlaybackSourceType.QUEUE, "")) }
                 mc.setMediaItem(item)
                 mc.prepare()
                 mc.play()
@@ -345,8 +384,9 @@ class PlayerController @Inject constructor(
         scope.launch {
             val mc = requireController() ?: return@launch
             val quality = settingsRepository.getSettings().streamQuality
-            val item = buildMediaItem(song, quality) ?: return@launch
+            val item = buildMediaItem(song, quality, userQueued = true) ?: return@launch
             if (mc.mediaItemCount == 0) {
+                _state.update { it.copy(playbackSource = PlaybackSource(PlaybackSourceType.QUEUE, "")) }
                 mc.setMediaItem(item)
                 mc.prepare()
                 mc.play()
@@ -364,9 +404,10 @@ class PlayerController @Inject constructor(
         scope.launch {
             val mc = requireController() ?: return@launch
             val quality = settingsRepository.getSettings().streamQuality
-            val items = songs.mapNotNull { buildMediaItem(it, quality) }
+            val items = songs.mapNotNull { buildMediaItem(it, quality, userQueued = true) }
             if (items.isEmpty()) return@launch
             if (mc.mediaItemCount == 0) {
+                _state.update { it.copy(playbackSource = PlaybackSource(PlaybackSourceType.QUEUE, "")) }
                 mc.setMediaItems(items, 0, 0L)
                 mc.prepare()
                 mc.play()
@@ -383,7 +424,16 @@ class PlayerController @Inject constructor(
         val mc = controller ?: return
         if (fromIndex == toIndex) return
         if (fromIndex !in 0 until mc.mediaItemCount || toIndex !in 0 until mc.mediaItemCount) return
-        mc.moveMediaItem(fromIndex, toIndex)
+        val curIdx = mc.currentMediaItemIndex
+        // Never move the currently playing track or reorder upcoming tracks above the current track
+        if (fromIndex == curIdx) return
+        val safeTo = if (curIdx >= 0 && fromIndex > curIdx) {
+            toIndex.coerceAtLeast((curIdx + 1).coerceAtMost(mc.mediaItemCount - 1))
+        } else {
+            toIndex
+        }
+        if (fromIndex == safeTo) return
+        mc.moveMediaItem(fromIndex, safeTo)
         syncFromPlayer(mc, rebuildQueue = true)
         scheduleQueueSync()
     }
@@ -497,7 +547,10 @@ class PlayerController @Inject constructor(
         pendingServerSeekJob = scope.launch {
             try {
                 val quality = settingsRepository.getSettings().streamQuality
-                val offsetItem = buildMediaItem(song, quality, timeOffsetSec = offsetSec) ?: return@launch
+                val activeMcPre = controller ?: return@launch
+                if (idx !in 0 until activeMcPre.mediaItemCount) return@launch
+                val wasQueued = SongMediaMapper.isUserQueued(activeMcPre.getMediaItemAt(idx))
+                val offsetItem = buildMediaItem(song, quality, timeOffsetSec = offsetSec, userQueued = wasQueued) ?: return@launch
                 val activeMc = controller ?: return@launch
                 if (idx !in 0 until activeMc.mediaItemCount) return@launch
                 if (activeMc.getMediaItemAt(idx).mediaId != song.id) return@launch
@@ -701,6 +754,7 @@ class PlayerController @Inject constructor(
         song: Song,
         quality: StreamQuality,
         timeOffsetSec: Int = 0,
+        userQueued: Boolean = false,
     ): MediaItem? {
         val streamUrl = authRepository.buildStreamUrl(song.id, quality, timeOffsetSec) ?: return null
         val coverUrl = authRepository.buildCoverArtUrl(song.coverArtId, size = 800)
@@ -710,20 +764,25 @@ class PlayerController @Inject constructor(
             coverArtUrl = coverUrl,
             quality = quality,
             timeOffsetSec = timeOffsetSec,
+            userQueued = userQueued,
         )
     }
 
     private fun syncFromPlayer(player: Player, rebuildQueue: Boolean) {
         val count = player.mediaItemCount
-        val queue = if (rebuildQueue) {
+        var queueUserQueuedFlags = _state.value.queueUserQueuedFlags
+        val queue = if (rebuildQueue || queueUserQueuedFlags.size != count) {
             val existingStarred = _state.value.queue.associate { it.id to it.starred }
+            val flags = ArrayList<Boolean>(count)
             buildList(count) {
                 for (i in 0 until count) {
-                    val mapped = SongMediaMapper.fromMediaItem(player.getMediaItemAt(i))
+                    val mediaItem = player.getMediaItemAt(i)
+                    flags.add(SongMediaMapper.isUserQueued(mediaItem))
+                    val mapped = SongMediaMapper.fromMediaItem(mediaItem)
                     val overriddenStar = existingStarred[mapped.id]
                     add(if (overriddenStar != null) mapped.copy(starred = overriddenStar) else mapped)
                 }
-            }
+            }.also { queueUserQueuedFlags = flags }
         } else {
             _state.value.queue
         }
@@ -762,6 +821,7 @@ class PlayerController @Inject constructor(
             st.copy(
                 currentSong = currentSong,
                 queue = queue,
+                queueUserQueuedFlags = queueUserQueuedFlags,
                 currentIndex = effectiveIdx,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,

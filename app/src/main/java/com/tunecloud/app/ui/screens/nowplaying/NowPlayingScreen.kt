@@ -438,9 +438,14 @@ fun NowPlayingScreen(
     }
 
     if (activeSheet == ActiveNowPlayingSheet.QUEUE) {
-        val queueSubtitle = playback.playbackSource?.title?.takeIf { it.isNotBlank() }
-            ?: song.album.takeIf { it.isNotBlank() }
-            ?: song.artist
+        val src = playback.playbackSource
+        val queueSubtitle = when {
+            playback.isCurrentFromQueue || src?.type == PlaybackSourceType.QUEUE -> tr(R.string.source_queue_title)
+            src?.type == PlaybackSourceType.SEARCH && src.title.isNotBlank() -> "\"${src.title}\""
+            !src?.title.isNullOrBlank() -> src!!.title
+            song.album.isNotBlank() -> song.album
+            else -> song.artist
+        }
         QueueBottomSheet(
             queue = playback.queue,
             currentIndex = playback.currentIndex,
@@ -582,19 +587,31 @@ private fun EditorialArtworkPlayer(
 
                     // Spotify-style playback context header
                     val source = playback.playbackSource
-                    val headerSubtitle = source?.type?.localizedHeaderLabel()
-                        ?: if (song.album.isNotBlank()) PlaybackSourceType.ALBUM.localizedHeaderLabel() else ""
-                    val headerTitle = source?.title?.takeIf { it.isNotBlank() } ?: when (source?.type) {
-                        PlaybackSourceType.FAVORITES -> tr(R.string.home_liked_tracks)
-                        PlaybackSourceType.MIX -> tr(R.string.home_random_mix)
-                        PlaybackSourceType.LIBRARY -> tr(R.string.library_tab_songs)
-                        PlaybackSourceType.SEARCH -> tr(R.string.search_title)
-                        else -> song.album
+                    val playingFromQueue = playback.isCurrentFromQueue || source?.type == PlaybackSourceType.QUEUE
+                    val headerSubtitle = when {
+                        playingFromQueue -> tr(R.string.source_queue)
+                        source != null -> source.type.localizedHeaderLabel()
+                        song.album.isNotBlank() -> PlaybackSourceType.ALBUM.localizedHeaderLabel()
+                        else -> ""
                     }
-                    val canOpenHeader = when (source?.type) {
-                        PlaybackSourceType.ALBUM -> !source.targetId.isNullOrBlank() || !song.albumId.isNullOrBlank()
-                        PlaybackSourceType.ARTIST -> !source.targetId.isNullOrBlank()
-                        null -> !song.albumId.isNullOrBlank()
+                    val headerTitle = when {
+                        playingFromQueue -> tr(R.string.source_queue_title)
+                        source?.type == PlaybackSourceType.SEARCH -> {
+                            source.title.takeIf { it.isNotBlank() }?.let { "\"$it\"" } ?: tr(R.string.search_title)
+                        }
+                        !source?.title.isNullOrBlank() -> source!!.title
+                        else -> when (source?.type) {
+                            PlaybackSourceType.FAVORITES -> tr(R.string.home_liked_tracks)
+                            PlaybackSourceType.MIX -> tr(R.string.home_random_mix)
+                            PlaybackSourceType.LIBRARY -> tr(R.string.library_tab_songs)
+                            else -> song.album
+                        }
+                    }
+                    val canOpenHeader = when {
+                        playingFromQueue -> false
+                        source?.type == PlaybackSourceType.ALBUM -> !source.targetId.isNullOrBlank() || !song.albumId.isNullOrBlank()
+                        source?.type == PlaybackSourceType.ARTIST -> !source.targetId.isNullOrBlank()
+                        source == null -> !song.albumId.isNullOrBlank()
                         else -> !song.albumId.isNullOrBlank()
                     }
                     Column(
@@ -604,11 +621,12 @@ private fun EditorialArtworkPlayer(
                             .padding(horizontal = 8.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(enabled = canOpenHeader) {
-                                when (source?.type) {
-                                    PlaybackSourceType.ARTIST -> {
+                                when {
+                                    playingFromQueue -> Unit
+                                    source?.type == PlaybackSourceType.ARTIST -> {
                                         source.targetId?.let(onOpenArtistById)
                                     }
-                                    PlaybackSourceType.ALBUM -> {
+                                    source?.type == PlaybackSourceType.ALBUM -> {
                                         (source.targetId ?: song.albumId)?.let(onOpenAlbum)
                                     }
                                     else -> {
@@ -1084,9 +1102,10 @@ private fun QueueBottomSheet(
                     val consumed = listState.scrollBy(scrollDelta)
                     if (consumed != 0f) {
                         dragOffsetY += consumed
-                        // Check if scrolling crossed a row boundary
+                        // Check if scrolling crossed a row boundary (never above currentIndex + 1!)
+                        val minDragIndex = (latestCurrentIndex + 1).coerceAtLeast(0)
                         val curIdx = localEntries.indexOfFirst { it.uid == activeUid }
-                        if (curIdx >= 0) {
+                        if (curIdx >= minDragIndex) {
                             while (dragOffsetY > rowHeightPx * 0.52f && curIdx + 1 <= localEntries.lastIndex) {
                                 val nextList = localEntries.toMutableList()
                                 val item = nextList.removeAt(curIdx)
@@ -1096,7 +1115,7 @@ private fun QueueBottomSheet(
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 break
                             }
-                            while (dragOffsetY < -rowHeightPx * 0.52f && curIdx - 1 >= 0) {
+                            while (dragOffsetY < -rowHeightPx * 0.52f && curIdx - 1 >= minDragIndex) {
                                 val nextList = localEntries.toMutableList()
                                 val item = nextList.removeAt(curIdx)
                                 nextList.add(curIdx - 1, item)
@@ -1104,6 +1123,9 @@ private fun QueueBottomSheet(
                                 dragOffsetY += rowHeightPx
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 break
+                            }
+                            if (curIdx == minDragIndex && dragOffsetY < 0f) {
+                                dragOffsetY = 0f
                             }
                         }
                     }
@@ -1227,8 +1249,10 @@ private fun QueueBottomSheet(
                                     down.position.y <= (info.offset + info.size).toFloat()
                             } ?: return@awaitEachGesture
 
+                            val minDragIndex = (latestCurrentIndex + 1).coerceAtLeast(0)
                             val hitIndex = hitItem.index
-                            if (hitIndex !in localEntries.indices || hitIndex == latestCurrentIndex) {
+                            // Only upcoming tracks below the currently playing track can be reordered
+                            if (hitIndex !in localEntries.indices || hitIndex < minDragIndex) {
                                 return@awaitEachGesture
                             }
 
@@ -1254,7 +1278,7 @@ private fun QueueBottomSheet(
                                     dragOffsetY += dy
 
                                     var curIdx = localEntries.indexOfFirst { it.uid == activeUid }
-                                    if (curIdx >= 0) {
+                                    if (curIdx >= minDragIndex) {
                                         while (dragOffsetY > rowHeightPx * 0.52f && curIdx + 1 <= localEntries.lastIndex) {
                                             val nextList = localEntries.toMutableList()
                                             val item = nextList.removeAt(curIdx)
@@ -1264,7 +1288,7 @@ private fun QueueBottomSheet(
                                             dragOffsetY -= rowHeightPx
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         }
-                                        while (dragOffsetY < -rowHeightPx * 0.52f && curIdx - 1 >= 0) {
+                                        while (dragOffsetY < -rowHeightPx * 0.52f && curIdx - 1 >= minDragIndex) {
                                             val nextList = localEntries.toMutableList()
                                             val item = nextList.removeAt(curIdx)
                                             nextList.add(curIdx - 1, item)
@@ -1272,6 +1296,9 @@ private fun QueueBottomSheet(
                                             curIdx -= 1
                                             dragOffsetY += rowHeightPx
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        if (curIdx == minDragIndex && dragOffsetY < 0f) {
+                                            dragOffsetY = 0f
                                         }
                                     }
                                 }
@@ -1282,7 +1309,7 @@ private fun QueueBottomSheet(
                                 dragStartIndex = -1
                                 dragOffsetY = 0f
                                 dragPointerY = -1f
-                                if (startIdx >= 0 && endIdx >= 0 && startIdx != endIdx) {
+                                if (startIdx >= minDragIndex && endIdx >= minDragIndex && startIdx != endIdx) {
                                     latestOnMoveItem(startIdx, endIdx)
                                 }
                             }
@@ -1294,6 +1321,8 @@ private fun QueueBottomSheet(
                     val song = entry.song
                     val isDragging = draggingUid == entry.uid
                     val isCurrent = !isDragging && index == currentIndex && song.id == currentSongId
+                    val isPast = currentIndex >= 0 && index < currentIndex
+                    val canDrag = currentIndex < 0 || index > currentIndex
 
                     Row(
                         modifier = Modifier
@@ -1315,6 +1344,7 @@ private fun QueueBottomSheet(
                                 translationY = if (isDragging) dragOffsetY else 0f
                                 scaleX = if (isDragging) 1.02f else 1f
                                 scaleY = if (isDragging) 1.02f else 1f
+                                alpha = if (isPast) 0.48f else 1f
                                 shadowElevation = if (isDragging) 22f else 0f
                             }
                             .background(
@@ -1412,7 +1442,7 @@ private fun QueueBottomSheet(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (canDrag) {
                             Box(
                                 modifier = Modifier.size(44.dp),
                                 contentAlignment = Alignment.Center,
@@ -1424,6 +1454,8 @@ private fun QueueBottomSheet(
                                     modifier = Modifier.size(22.dp),
                                 )
                             }
+                        } else {
+                            Spacer(Modifier.width(12.dp))
                         }
                     }
                 }

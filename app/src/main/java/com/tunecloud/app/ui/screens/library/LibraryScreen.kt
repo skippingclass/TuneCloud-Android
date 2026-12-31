@@ -778,7 +778,7 @@ fun LibraryScreen(
                                             },
                                             onMoreClick = { activeSongMenuId = song.id },
                                             onToggleStar = { viewModel.toggleSongStar(song) },
-                                            onSwipeToQueue = { viewModel.playerController.playNext(song) },
+                                            onSwipeToQueue = { viewModel.playerController.enqueueNext(song) },
                                             showDivider = index < filteredSongs.lastIndex,
                                             modifier = Modifier.animateItem(),
                                         )

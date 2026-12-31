@@ -442,24 +442,55 @@ fun SearchScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     if (showAlbums) {
-                        item(key = "sec_albums") {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (state.filter == SearchFilter.ALBUMS) {
+                            item(key = "sec_albums_header") {
                                 SectionHeaderRow(
                                     title = tr(R.string.search_section_albums, state.results.albums.size),
                                     icon = Icons.Rounded.Album,
                                     modifier = Modifier.padding(horizontal = 18.dp),
                                 )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            }
+                            val albumRows = state.results.albums.chunked(2)
+                            itemsIndexed(albumRows, key = { idx, row -> "al_row_${idx}_${row.first().id}" }) { _, rowAlbums ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(state.results.albums, key = { "al_${it.id}" }) { album ->
+                                    rowAlbums.forEach { album ->
                                         AlbumCard(
                                             album = album,
                                             coverUrl = viewModel.coverUrl(album.coverArtId, 440),
                                             onClick = { onOpenAlbum(album.id) },
-                                            modifier = Modifier.width(146.dp),
+                                            modifier = Modifier.weight(1f),
                                         )
+                                    }
+                                    if (rowAlbums.size == 1) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            item(key = "sec_albums") {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    SectionHeaderRow(
+                                        title = tr(R.string.search_section_albums, state.results.albums.size),
+                                        icon = Icons.Rounded.Album,
+                                        modifier = Modifier.padding(horizontal = 18.dp),
+                                    )
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        items(state.results.albums, key = { "al_${it.id}" }) { album ->
+                                            AlbumCard(
+                                                album = album,
+                                                coverUrl = viewModel.coverUrl(album.coverArtId, 440),
+                                                onClick = { onOpenAlbum(album.id) },
+                                                modifier = Modifier.width(146.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -509,7 +540,7 @@ fun SearchScreen(
                                 },
                                 onMoreClick = { activeSongMenuId = song.id },
                                 onToggleStar = { viewModel.toggleSongStar(song) },
-                                onSwipeToQueue = { viewModel.playerController.playNext(song) },
+                                onSwipeToQueue = { viewModel.playerController.enqueueNext(song) },
                                 modifier = Modifier.padding(horizontal = 14.dp),
                             )
                         }

@@ -109,10 +109,13 @@ class LibraryRepositoryImpl @Inject constructor(
 
     override suspend fun search(query: String): Result<SearchResults> = runCatching {
         if (query.isBlank()) return@runCatching SearchResults()
-        api.search3(query = query.trim())
+        val raw = api.search3(query = query.trim())
             .requireOk()
             .searchResult3?.toDomain()
             ?: SearchResults()
+        raw.copy(
+            artists = raw.artists.filter { it.name.isNotBlank() && !it.name.contains(';') },
+        )
     }
 
     override suspend fun toggleStar(

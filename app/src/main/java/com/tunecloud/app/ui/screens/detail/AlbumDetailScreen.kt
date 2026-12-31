@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,12 +63,14 @@ import com.tunecloud.app.player.PlaybackSource
 import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
+import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.AnimatedCoverArtwork
 import com.tunecloud.app.ui.components.ArtistPickerBottomSheet
 import com.tunecloud.app.ui.components.AudioQualityPill
 import com.tunecloud.app.ui.components.ConnectionErrorState
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.HeartBurstButton
+import com.tunecloud.app.ui.components.SectionHeaderRow
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
 import com.tunecloud.app.ui.components.formatDurationSec
@@ -85,6 +89,7 @@ import javax.inject.Inject
 data class AlbumDetailUiState(
     val isLoading: Boolean = true,
     val album: Album? = null,
+    val moreByArtist: List<Album> = emptyList(),
     val motionCover: MotionCoverInfo? = null,
     val playlists: List<Playlist> = emptyList(),
     val error: String? = null,
@@ -104,14 +109,41 @@ class AlbumDetailViewModel @Inject constructor(
 
     fun load(albumId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, motionCover = null, error = null) }
-            libraryRepository.getAlbum(albumId).fold(
-                onSuccess = { album -> _uiState.update { it.copy(album = album, isLoading = false) } },
-                onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
+            _uiState.update { it.copy(isLoading = true, moreByArtist = emptyList(), motionCover = null, error = null) }
+            val loadedAlbum = libraryRepository.getAlbum(albumId).fold(
+                onSuccess = { album ->
+                    _uiState.update { it.copy(album = album, isLoading = false) }
+                    album
+                },
+                onFailure = { e ->
+                    _uiState.update { it.copy(isLoading = false, error = e.message) }
+                    null
+                },
             )
             launch {
                 val motion = libraryRepository.getAlbumMotionCover(albumId)
                 _uiState.update { it.copy(motionCover = motion) }
+            }
+            if (loadedAlbum != null) {
+                launch {
+                    val primaryArtistId = loadedAlbum.artistId?.takeIf { it.isNotBlank() }
+                        ?: loadedAlbum.artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+                        ?: loadedAlbum.artist.takeIf { it.isNotBlank() }?.let {
+                            libraryRepository.resolveArtistIdByName(it)
+                        }
+                    if (!primaryArtistId.isNullOrBlank()) {
+                        libraryRepository.getArtist(primaryArtistId).onSuccess { artistDetail ->
+                            val others = artistDetail.albums
+                                .asSequence()
+                                .filter { it.id != loadedAlbum.id }
+                                .distinctBy { it.id }
+                                .sortedWith(compareByDescending<Album> { it.year ?: 0 }.thenBy { it.title })
+                                .take(10)
+                                .toList()
+                            _uiState.update { it.copy(moreByArtist = others) }
+                        }
+                    }
+                }
             }
             libraryRepository.getPlaylists().onSuccess { pls ->
                 _uiState.update { it.copy(playlists = pls) }
@@ -185,6 +217,7 @@ class AlbumDetailViewModel @Inject constructor(
 fun AlbumDetailScreen(
     albumId: String,
     onBack: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onEditConnection: (() -> Unit)? = null,
     bottomContentPadding: PaddingValues,
@@ -439,9 +472,58 @@ fun AlbumDetailScreen(
                     },
                     onMoreClick = { activeSongMenuId = song.id },
                     onToggleStar = { viewModel.toggleSongStar(song) },
-                    onSwipeToQueue = { viewModel.playerController.playNext(song) },
+                    onSwipeToQueue = { viewModel.playerController.enqueueNext(song) },
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
+            }
+        }
+
+        if (state.moreByArtist.isNotEmpty()) {
+            item(key = "more_by_artist") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 26.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val primaryArtistName = album.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }
+                        ?: album.artist
+                    val canOpenArtist = !album.artistId.isNullOrBlank() || primaryArtistName.isNotBlank()
+                    SectionHeaderRow(
+                        title = tr(R.string.album_more_by_artist, primaryArtistName),
+                        actionLabel = if (canOpenArtist) tr(R.string.album_see_discography) else null,
+                        onActionClick = if (canOpenArtist) {
+                            {
+                                val primaryId = album.artistId?.takeIf { it.isNotBlank() }
+                                    ?: album.artists.firstOrNull()?.id?.takeIf { it.isNotBlank() }
+                                if (primaryId != null) {
+                                    onOpenArtist(primaryId)
+                                } else {
+                                    viewModel.resolveArtistAndOpen(
+                                        ArtistRef(id = null, name = primaryArtistName),
+                                        onOpenArtist,
+                                    )
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(state.moreByArtist, key = { "more_${it.id}" }) { release ->
+                            AlbumCard(
+                                album = release,
+                                coverUrl = viewModel.coverUrl(release.coverArtId, 440),
+                                onClick = { onOpenAlbum(release.id) },
+                                modifier = Modifier.width(148.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }

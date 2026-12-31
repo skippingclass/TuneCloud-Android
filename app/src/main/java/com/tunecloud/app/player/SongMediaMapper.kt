@@ -29,6 +29,7 @@ object SongMediaMapper {
     private const val EXTRA_SIZE = "tc_size"
     private const val EXTRA_ARTISTS_IDS = "tc_artists_ids"
     private const val EXTRA_ARTISTS_NAMES = "tc_artists_names"
+    private const val EXTRA_USER_QUEUED = "tc_user_queued"
 
     fun toMediaItem(
         song: Song,
@@ -36,6 +37,7 @@ object SongMediaMapper {
         coverArtUrl: String?,
         quality: StreamQuality,
         timeOffsetSec: Int = 0,
+        userQueued: Boolean = false,
     ): MediaItem {
         val extras = Bundle().apply {
             putString(EXTRA_SONG_ID, song.id)
@@ -58,6 +60,9 @@ object SongMediaMapper {
                 putStringArrayList(EXTRA_ARTISTS_IDS, ArrayList(song.artists.map { it.id.orEmpty() }))
                 putStringArrayList(EXTRA_ARTISTS_NAMES, ArrayList(song.artists.map { it.name }))
             }
+            if (userQueued) {
+                putBoolean(EXTRA_USER_QUEUED, true)
+            }
         }
 
         val metadata = MediaMetadata.Builder()
@@ -77,6 +82,9 @@ object SongMediaMapper {
             .setMediaMetadata(metadata)
             .build()
     }
+
+    fun isUserQueued(item: MediaItem): Boolean =
+        item.mediaMetadata.extras?.getBoolean(EXTRA_USER_QUEUED, false) == true
 
     fun fromMediaItem(item: MediaItem): Song {
         val meta = item.mediaMetadata

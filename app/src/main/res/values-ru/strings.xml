@@ -89,6 +89,8 @@
     <!-- Album / Artist / Playlist Details -->
     <string name="album_load_error">Не удалось загрузить альбом</string>
     <string name="album_disc">Диск %1$d</string>
+    <string name="album_more_by_artist">Ещё от %1$s</string>
+    <string name="album_see_discography">Дискография</string>
     <string name="artist_not_found">Артист не найден</string>
     <string name="artist_filter_all">Все</string>
     <string name="artist_filter_albums">Альбомы</string>
@@ -112,6 +114,8 @@
     <string name="source_library">Из библиотеки</string>
     <string name="source_search">Из поиска</string>
     <string name="source_mix">Из микса</string>
+    <string name="source_queue">Воспроизведение</string>
+    <string name="source_queue_title">Из очереди</string>
     <string name="now_playing_add_to_playlist">В плейлист</string>
     <string name="now_playing_lyrics">Текст песни</string>
     <string name="now_playing_sleep_timer">Таймер сна</string>
@@ -150,7 +154,7 @@
     <string name="feedback_added_to_queue">В очереди: %1$s</string>
     <string name="feedback_playing_next">Следующим: %1$s</string>
     <string name="feedback_added_tracks_to_queue">В очередь добавлено треков: %1$s</string>
-    <string name="swipe_to_queue_label">Следующим</string>
+    <string name="swipe_to_queue_label">В очередь</string>
     <string name="playlist_menu_title">Меню плейлиста</string>
     <string name="playlist_add_all_to_queue">Добавить всё в очередь</string>
     <string name="playlist_delete_confirm_title">Удалить плейлист?</string>

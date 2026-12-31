@@ -98,4 +98,5 @@ fun PlaybackSourceType.localizedHeaderLabel(): String = when (this) {
     PlaybackSourceType.LIBRARY -> tr(R.string.source_library)
     PlaybackSourceType.SEARCH -> tr(R.string.source_search)
     PlaybackSourceType.MIX -> tr(R.string.source_mix)
+    PlaybackSourceType.QUEUE -> tr(R.string.source_queue)
 }
