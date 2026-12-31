@@ -88,6 +88,7 @@ import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.ArtistRow
+import com.tunecloud.app.ui.components.ConnectionErrorState
 import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.PlaylistActionsBottomSheet
@@ -104,6 +105,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -148,6 +152,25 @@ class LibraryViewModel @Inject constructor(
         }
         loadAlbums()
         loadPlaylists()
+        viewModelScope.launch {
+            authRepository.serverConfig
+                .filterNotNull()
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    retryActiveTab()
+                    loadPlaylists()
+                }
+        }
+    }
+
+    fun retryActiveTab() {
+        when (_uiState.value.selectedTab) {
+            LibraryTab.ALBUMS -> loadAlbums()
+            LibraryTab.ARTISTS -> loadArtists()
+            LibraryTab.SONGS -> loadSongs()
+            LibraryTab.PLAYLISTS -> loadPlaylists()
+        }
     }
 
     fun coverUrl(id: String?, size: Int = 480): String? = authRepository.buildCoverArtUrl(id, size)
@@ -304,6 +327,7 @@ fun LibraryScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenPlaylist: (String) -> Unit,
+    onEditConnection: (() -> Unit)? = null,
     bottomContentPadding: PaddingValues,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
@@ -549,9 +573,29 @@ fun LibraryScreen(
 
             Spacer(Modifier.height(10.dp))
 
+            val activeTabEmpty = when (state.selectedTab) {
+                LibraryTab.ALBUMS -> state.albums.isEmpty()
+                LibraryTab.ARTISTS -> state.artists.isEmpty()
+                LibraryTab.SONGS -> state.songs.isEmpty()
+                LibraryTab.PLAYLISTS -> state.playlists.isEmpty()
+            }
+
             if (state.isLoading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     ExpressiveLoader()
+                }
+            } else if (state.error != null && activeTabEmpty) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = bottomContentPadding.calculateBottomPadding()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ConnectionErrorState(
+                        errorDetail = state.error,
+                        onRetry = viewModel::retryActiveTab,
+                        onEditConnection = onEditConnection,
+                    )
                 }
             } else {
                 AnimatedContent(

@@ -64,6 +64,7 @@ import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AnimatedCoverArtwork
 import com.tunecloud.app.ui.components.ArtistPickerBottomSheet
 import com.tunecloud.app.ui.components.AudioQualityPill
+import com.tunecloud.app.ui.components.ConnectionErrorState
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.HeartBurstButton
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
@@ -172,6 +173,7 @@ fun AlbumDetailScreen(
     albumId: String,
     onBack: () -> Unit,
     onOpenArtist: (String) -> Unit,
+    onEditConnection: (() -> Unit)? = null,
     bottomContentPadding: PaddingValues,
     viewModel: AlbumDetailViewModel = hiltViewModel(),
 ) {
@@ -198,8 +200,31 @@ fun AlbumDetailScreen(
     }
 
     if (album == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.error ?: tr(R.string.album_load_error))
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Surface(
+                    onClick = onBack,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = bottomContentPadding.calculateBottomPadding()),
+                contentAlignment = Alignment.Center,
+            ) {
+                ConnectionErrorState(
+                    errorDetail = state.error ?: tr(R.string.album_load_error),
+                    onRetry = { viewModel.load(albumId) },
+                    onEditConnection = onEditConnection,
+                )
+            }
         }
         return
     }

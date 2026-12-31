@@ -36,6 +36,8 @@ class AppPreferences @Inject constructor(
         val SERVER_URL = stringPreferencesKey("server_url")
         val USERNAME = stringPreferencesKey("username")
         val PASSWORD = stringPreferencesKey("password")
+        val LAST_SERVER_URL = stringPreferencesKey("last_server_url")
+        val LAST_USERNAME = stringPreferencesKey("last_username")
 
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val DYNAMIC_WALLPAPER_COLORS = booleanPreferencesKey("dynamic_wallpaper_colors")
@@ -89,15 +91,30 @@ class AppPreferences @Inject constructor(
     suspend fun getUserSettings(): UserSettings = userSettings.first()
 
     suspend fun saveServerConfig(config: ServerConfig) {
+        val normalizedUrl = config.normalizedBaseUrl()
+        val trimmedUser = config.username.trim()
         context.dataStore.edit { prefs ->
-            prefs[Keys.SERVER_URL] = config.normalizedBaseUrl()
-            prefs[Keys.USERNAME] = config.username.trim()
+            prefs[Keys.SERVER_URL] = normalizedUrl
+            prefs[Keys.USERNAME] = trimmedUser
             prefs[Keys.PASSWORD] = config.password
+            prefs[Keys.LAST_SERVER_URL] = normalizedUrl
+            prefs[Keys.LAST_USERNAME] = trimmedUser
         }
+    }
+
+    suspend fun getLastConnectionHint(): Pair<String, String> {
+        val prefs = context.dataStore.data.first()
+        val url = prefs[Keys.SERVER_URL]?.takeIf { it.isNotBlank() }
+            ?: prefs[Keys.LAST_SERVER_URL].orEmpty()
+        val user = prefs[Keys.USERNAME]?.takeIf { it.isNotBlank() }
+            ?: prefs[Keys.LAST_USERNAME].orEmpty()
+        return url to user
     }
 
     suspend fun clearServerConfig() {
         context.dataStore.edit { prefs ->
+            prefs[Keys.SERVER_URL]?.takeIf { it.isNotBlank() }?.let { prefs[Keys.LAST_SERVER_URL] = it }
+            prefs[Keys.USERNAME]?.takeIf { it.isNotBlank() }?.let { prefs[Keys.LAST_USERNAME] = it }
             prefs.remove(Keys.SERVER_URL)
             prefs.remove(Keys.USERNAME)
             prefs.remove(Keys.PASSWORD)

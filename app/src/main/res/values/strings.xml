@@ -217,7 +217,17 @@
     <string name="sort_by_artist">By artist</string>
     <string name="sort_starred">Starred</string>
 
-    <!-- Player errors -->
+    <!-- Player errors & Offline / Connection editing -->
     <string name="error_playback">Playback error: %1$s</string>
     <string name="error_audio_service">Could not connect to audio service</string>
+    <string name="error_network_unreachable">Server unreachable. Check your connection.</string>
+    <string name="offline_title">No connection to server</string>
+    <string name="offline_subtitle">Check Wi-Fi, VPN, or your TuneCloud server address.</string>
+    <string name="offline_retry">Retry</string>
+    <string name="offline_edit_connection">Edit connection</string>
+    <string name="settings_edit_connection">Edit connection</string>
+    <string name="settings_edit_connection_title">Connection settings</string>
+    <string name="settings_verify_and_save">Verify &amp; save</string>
+    <string name="settings_save_without_check">Save without check</string>
+    <string name="settings_status_connection_updated">Connection updated</string>
 </resources>

@@ -86,6 +86,20 @@ class LoginViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            val (lastUrl, lastUser) = authRepository.getLastConnectionHint()
+            if (lastUrl.isNotBlank() || lastUser.isNotBlank()) {
+                _uiState.update {
+                    it.copy(
+                        serverUrl = it.serverUrl.ifBlank { lastUrl },
+                        username = it.username.ifBlank { lastUser },
+                    )
+                }
+            }
+        }
+    }
+
     fun onServerUrlChange(value: String) = _uiState.update { it.copy(serverUrl = value, error = null) }
     fun onUsernameChange(value: String) = _uiState.update { it.copy(username = value, error = null) }
     fun onPasswordChange(value: String) = _uiState.update { it.copy(password = value, error = null) }

@@ -64,6 +64,7 @@ import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.ArtistRow
+import com.tunecloud.app.ui.components.ConnectionErrorState
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.SectionHeaderRow
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
@@ -148,6 +149,13 @@ class SearchViewModel @Inject constructor(
 
     fun selectHistoryQuery(q: String) = onQueryChange(q)
 
+    fun retrySearch() {
+        val q = _uiState.value.query
+        if (q.isNotBlank()) {
+            viewModelScope.launch { performSearch(q) }
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch { libraryRepository.clearSearchHistory() }
     }
@@ -202,6 +210,7 @@ class SearchViewModel @Inject constructor(
 fun SearchScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
+    onEditConnection: (() -> Unit)? = null,
     bottomContentPadding: PaddingValues,
     viewModel: SearchViewModel = hiltViewModel(),
 ) {
@@ -355,6 +364,21 @@ fun SearchScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+
+            state.error != null && state.results.isEmpty -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(bottom = bottomContentPadding.calculateBottomPadding()),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ConnectionErrorState(
+                        errorDetail = state.error,
+                        onRetry = viewModel::retrySearch,
+                        onEditConnection = onEditConnection,
+                    )
                 }
             }
 

@@ -70,6 +70,7 @@ import com.tunecloud.app.player.PlaybackSource
 import com.tunecloud.app.player.PlaybackSourceType
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AlbumCard
+import com.tunecloud.app.ui.components.ConnectionErrorState
 import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.SectionHeaderRow
@@ -84,6 +85,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -114,6 +118,15 @@ class HomeViewModel @Inject constructor(
     init {
         loadHome(isRefresh = false)
         playerController.restoreRemoteQueueIfEmpty()
+        viewModelScope.launch {
+            authRepository.serverConfig
+                .filterNotNull()
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    loadHome(isRefresh = false)
+                }
+        }
     }
 
     fun coverUrl(coverArtId: String?, size: Int = 500): String? =
@@ -247,6 +260,7 @@ fun HomeScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
+    onEditConnection: () -> Unit = onOpenSettings,
     bottomContentPadding: PaddingValues,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -342,21 +356,43 @@ fun HomeScreen(
                     }
                 }
 
+                val hasHomeContent = state.onRepeatAlbums.isNotEmpty() ||
+                    state.recentAlbums.isNotEmpty() ||
+                    state.newestAlbums.isNotEmpty() ||
+                    state.randomAlbums.isNotEmpty()
+
                 state.error?.let { err ->
                     item(key = "error") {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp),
-                        ) {
-                            Text(
-                                text = err,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(14.dp),
+                        if (!hasHomeContent) {
+                            ConnectionErrorState(
+                                errorDetail = err,
+                                onRetry = { viewModel.loadHome(isRefresh = true) },
+                                onEditConnection = onEditConnection,
                             )
+                        } else {
+                            Surface(
+                                onClick = { viewModel.loadHome(isRefresh = true) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = "${tr(R.string.offline_title)} · ${tr(R.string.offline_retry)}",
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

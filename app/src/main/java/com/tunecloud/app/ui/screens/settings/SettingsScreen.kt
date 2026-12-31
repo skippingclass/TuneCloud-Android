@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
@@ -50,6 +51,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +83,7 @@ import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.domain.repository.SettingsRepository
 import com.tunecloud.app.player.AudioCacheManager
 import com.tunecloud.app.player.PlayerController
+import com.tunecloud.app.ui.components.EditConnectionBottomSheet
 import com.tunecloud.app.ui.components.formatBytes
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -99,6 +104,8 @@ data class SettingsUiState(
     val imageCacheBytes: Long = 0L,
     val scanStatus: ScanStatus = ScanStatus(scanning = false, count = 0),
     val statusMessage: String? = null,
+    val isUpdatingConnection: Boolean = false,
+    val connectionError: String? = null,
 )
 
 @HiltViewModel
@@ -194,6 +201,47 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun clearConnectionError() {
+        _uiState.update { it.copy(connectionError = null) }
+    }
+
+    fun updateConnection(config: ServerConfig, verify: Boolean, onUpdated: () -> Unit) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUpdatingConnection = true, connectionError = null) }
+            if (verify) {
+                authRepository.login(config).fold(
+                    onSuccess = {
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingConnection = false,
+                                statusMessage = res().getString(R.string.settings_status_connection_updated),
+                            )
+                        }
+                        onUpdated()
+                        refreshScanStatus()
+                    },
+                    onFailure = { e ->
+                        _uiState.update {
+                            it.copy(
+                                isUpdatingConnection = false,
+                                connectionError = e.message ?: res().getString(R.string.login_connect_failed),
+                            )
+                        }
+                    },
+                )
+            } else {
+                authRepository.saveServerConfigDirect(config)
+                _uiState.update {
+                    it.copy(
+                        isUpdatingConnection = false,
+                        statusMessage = res().getString(R.string.settings_status_connection_updated),
+                    )
+                }
+                onUpdated()
+            }
+        }
+    }
+
     private fun refreshCacheSizes() {
         viewModelScope.launch(Dispatchers.IO) {
             val audioBytes = audioCacheManager.getCacheSizeBytes()
@@ -239,6 +287,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val s = state.settings
+    var showEditConnectionSheet by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -560,6 +609,19 @@ fun SettingsScreen(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                FilledTonalButton(
+                    onClick = {
+                        viewModel.clearConnectionError()
+                        showEditConnectionSheet = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(tr(R.string.settings_edit_connection))
+                }
+                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = viewModel::startLibraryScan,
                     enabled = !state.scanStatus.scanning,
@@ -595,6 +657,25 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showEditConnectionSheet) {
+        EditConnectionBottomSheet(
+            initialConfig = state.serverConfig,
+            isSaving = state.isUpdatingConnection,
+            error = state.connectionError,
+            onVerifyAndSave = { cfg ->
+                viewModel.updateConnection(cfg, verify = true) {
+                    showEditConnectionSheet = false
+                }
+            },
+            onSaveWithoutCheck = { cfg ->
+                viewModel.updateConnection(cfg, verify = false) {
+                    showEditConnectionSheet = false
+                }
+            },
+            onDismiss = { showEditConnectionSheet = false },
+        )
     }
 }
 

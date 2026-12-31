@@ -74,6 +74,7 @@ import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.AddToPlaylistDialog
 import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.ArtworkFallback
+import com.tunecloud.app.ui.components.ConnectionErrorState
 import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.HeartBurstButton
@@ -242,6 +243,7 @@ fun ArtistDetailScreen(
     onBack: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
+    onEditConnection: (() -> Unit)? = null,
     bottomContentPadding: PaddingValues,
     viewModel: ArtistDetailViewModel = hiltViewModel(),
 ) {
@@ -260,8 +262,31 @@ fun ArtistDetailScreen(
 
     val artist = state.artist
     if (artist == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.error ?: tr(R.string.artist_not_found))
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Surface(
+                    onClick = onBack,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = bottomContentPadding.calculateBottomPadding()),
+                contentAlignment = Alignment.Center,
+            ) {
+                ConnectionErrorState(
+                    errorDetail = state.error ?: tr(R.string.artist_not_found),
+                    onRetry = { viewModel.load(artistId) },
+                    onEditConnection = onEditConnection,
+                )
+            }
         }
         return
     }
@@ -783,6 +808,7 @@ fun PlaylistDetailScreen(
     onBack: () -> Unit,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String) -> Unit,
+    onEditConnection: (() -> Unit)? = null,
     bottomContentPadding: PaddingValues,
     viewModel: PlaylistDetailViewModel = hiltViewModel(),
 ) {
@@ -804,8 +830,31 @@ fun PlaylistDetailScreen(
 
     val playlist = state.playlist
     if (playlist == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(state.error ?: tr(R.string.playlist_not_found))
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Surface(
+                    onClick = onBack,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = bottomContentPadding.calculateBottomPadding()),
+                contentAlignment = Alignment.Center,
+            ) {
+                ConnectionErrorState(
+                    errorDetail = state.error ?: tr(R.string.playlist_not_found),
+                    onRetry = { viewModel.load(playlistId) },
+                    onEditConnection = onEditConnection,
+                )
+            }
         }
         return
     }

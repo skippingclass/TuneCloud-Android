@@ -217,7 +217,17 @@
     <string name="sort_by_artist">По артисту</string>
     <string name="sort_starred">Избранные</string>
 
-    <!-- Player errors -->
+    <!-- Player errors & Offline / Connection editing -->
     <string name="error_playback">Ошибка воспроизведения: %1$s</string>
     <string name="error_audio_service">Не удалось подключиться к аудиосервису</string>
+    <string name="error_network_unreachable">Сервер недоступен. Проверь подключение.</string>
+    <string name="offline_title">Нет подключения к серверу</string>
+    <string name="offline_subtitle">Проверь интернет, VPN или адрес сервера TuneCloud.</string>
+    <string name="offline_retry">Повторить</string>
+    <string name="offline_edit_connection">Настроить сервер</string>
+    <string name="settings_edit_connection">Изменить подключение</string>
+    <string name="settings_edit_connection_title">Настройки подключения</string>
+    <string name="settings_verify_and_save">Проверить и сохранить</string>
+    <string name="settings_save_without_check">Сохранить без проверки</string>
+    <string name="settings_status_connection_updated">Подключение обновлено</string>
 </resources>

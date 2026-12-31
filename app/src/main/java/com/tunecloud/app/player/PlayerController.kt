@@ -141,14 +141,18 @@ class PlayerController @Inject constructor(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            _state.update {
-                it.copy(
-                    errorMessage = context.getString(
-                        R.string.error_playback,
-                        error.localizedMessage ?: error.errorCodeName,
-                    )
+            val isNetworkError = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED
+            val msg = if (isNetworkError) {
+                context.getString(R.string.error_network_unreachable)
+            } else {
+                context.getString(
+                    R.string.error_playback,
+                    error.localizedMessage ?: error.errorCodeName,
                 )
             }
+            _state.update { it.copy(errorMessage = msg) }
         }
     }
 

@@ -28,7 +28,9 @@ import kotlinx.coroutines.flow.Flow
 interface AuthRepository {
     val serverConfig: Flow<ServerConfig?>
     suspend fun getServerConfig(): ServerConfig?
+    suspend fun getLastConnectionHint(): Pair<String, String>
     suspend fun login(config: ServerConfig): Result<String>
+    suspend fun saveServerConfigDirect(config: ServerConfig)
     suspend fun logout()
     fun buildCoverArtUrl(coverArtId: String?, size: Int = 600): String?
     fun buildStreamUrl(songId: String, quality: StreamQuality, timeOffsetSec: Int = 0): String?

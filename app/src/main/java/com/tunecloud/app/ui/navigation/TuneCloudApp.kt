@@ -86,6 +86,7 @@ import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.SettingsRepository
 import com.tunecloud.app.player.PlaybackUiState
 import com.tunecloud.app.player.PlayerController
+import com.tunecloud.app.ui.components.EditConnectionBottomSheet
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.screens.detail.AlbumDetailScreen
 import com.tunecloud.app.ui.screens.detail.ArtistDetailScreen
@@ -105,10 +106,13 @@ import com.tunecloud.app.ui.theme.TuneCloudTheme
 import com.tunecloud.app.ui.theme.rememberDynamicPlayerColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import javax.inject.Inject
 
@@ -145,8 +149,44 @@ class AppRootViewModel @Inject constructor(
         .map { cfg -> if (cfg != null) AuthState.Authenticated(cfg) else AuthState.Unauthenticated }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AuthState.Loading)
 
+    val currentServerConfig: StateFlow<ServerConfig?> = authRepository.serverConfig
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val settings: StateFlow<UserSettings> = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UserSettings())
+
+    private val _isUpdatingConnection = MutableStateFlow(false)
+    val isUpdatingConnection: StateFlow<Boolean> = _isUpdatingConnection.asStateFlow()
+
+    private val _connectionEditError = MutableStateFlow<String?>(null)
+    val connectionEditError: StateFlow<String?> = _connectionEditError.asStateFlow()
+
+    fun clearConnectionEditError() {
+        _connectionEditError.value = null
+    }
+
+    fun updateConnection(config: ServerConfig, verify: Boolean, fallbackError: String, onSaved: () -> Unit) {
+        viewModelScope.launch {
+            _isUpdatingConnection.value = true
+            _connectionEditError.value = null
+            if (verify) {
+                authRepository.login(config).fold(
+                    onSuccess = {
+                        _isUpdatingConnection.value = false
+                        onSaved()
+                    },
+                    onFailure = { e ->
+                        _isUpdatingConnection.value = false
+                        _connectionEditError.value = e.message ?: fallbackError
+                    },
+                )
+            } else {
+                authRepository.saveServerConfigDirect(config)
+                _isUpdatingConnection.value = false
+                onSaved()
+            }
+        }
+    }
 
     fun coverUrl(coverArtId: String?, size: Int = 300): String? =
         authRepository.buildCoverArtUrl(coverArtId, size)
@@ -215,9 +255,18 @@ private fun AuthenticatedAppShell(
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val appResources = LocalAppResources.current
+    val currentServerConfig by rootViewModel.currentServerConfig.collectAsStateWithLifecycle()
+    val isUpdatingConnection by rootViewModel.isUpdatingConnection.collectAsStateWithLifecycle()
+    val connectionEditError by rootViewModel.connectionEditError.collectAsStateWithLifecycle()
+    var showEditConnectionSheet by remember { mutableStateOf(false) }
     var nowPlayingExpanded by remember { mutableStateOf(initialOpenNowPlaying) }
     var activeToastText by remember { mutableStateOf<String?>(null) }
     var toastSeq by remember { mutableStateOf(0) }
+
+    val openEditConnection: () -> Unit = {
+        rootViewModel.clearConnectionEditError()
+        showEditConnectionSheet = true
+    }
 
     val currentSong = playbackState.currentSong
 
@@ -358,6 +407,7 @@ private fun AuthenticatedAppShell(
                                 }
                             },
                             onOpenSettings = { navController.navigate(SettingsRoute) },
+                            onEditConnection = openEditConnection,
                             bottomContentPadding = bottomPadding,
                         )
                     }
@@ -367,6 +417,7 @@ private fun AuthenticatedAppShell(
                             onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
                             onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
                             onOpenPlaylist = { navController.navigate(PlaylistDetailRoute(it)) },
+                            onEditConnection = openEditConnection,
                             bottomContentPadding = bottomPadding,
                         )
                     }
@@ -375,6 +426,7 @@ private fun AuthenticatedAppShell(
                         SearchScreen(
                             onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
                             onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
+                            onEditConnection = openEditConnection,
                             bottomContentPadding = bottomPadding,
                         )
                     }
@@ -385,6 +437,7 @@ private fun AuthenticatedAppShell(
                             albumId = route.albumId,
                             onBack = { navController.popBackStack() },
                             onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
+                            onEditConnection = openEditConnection,
                             bottomContentPadding = bottomPadding,
                         )
                     }
@@ -396,6 +449,7 @@ private fun AuthenticatedAppShell(
                             onBack = { navController.popBackStack() },
                             onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
                             onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
+                            onEditConnection = openEditConnection,
                             bottomContentPadding = bottomPadding,
                         )
                     }
@@ -407,6 +461,7 @@ private fun AuthenticatedAppShell(
                             onBack = { navController.popBackStack() },
                             onOpenAlbum = { navController.navigate(AlbumDetailRoute(it)) },
                             onOpenArtist = { navController.navigate(ArtistDetailRoute(it)) },
+                            onEditConnection = openEditConnection,
                             bottomContentPadding = bottomPadding,
                         )
                     }
@@ -614,6 +669,30 @@ private fun AuthenticatedAppShell(
                     onCollapse = { nowPlayingExpanded = false },
                     onOpenAlbum = { albumId -> navController.navigate(AlbumDetailRoute(albumId)) },
                     onOpenArtist = { artistId -> navController.navigate(ArtistDetailRoute(artistId)) },
+                )
+            }
+
+            if (showEditConnectionSheet) {
+                val connectFailedFallback = tr(R.string.login_connect_failed)
+                EditConnectionBottomSheet(
+                    initialConfig = currentServerConfig,
+                    isSaving = isUpdatingConnection,
+                    error = connectionEditError,
+                    onVerifyAndSave = { cfg ->
+                        rootViewModel.updateConnection(cfg, verify = true, fallbackError = connectFailedFallback) {
+                            showEditConnectionSheet = false
+                            activeToastText = appResources.getString(R.string.settings_status_connection_updated)
+                            toastSeq++
+                        }
+                    },
+                    onSaveWithoutCheck = { cfg ->
+                        rootViewModel.updateConnection(cfg, verify = false, fallbackError = connectFailedFallback) {
+                            showEditConnectionSheet = false
+                            activeToastText = appResources.getString(R.string.settings_status_connection_updated)
+                            toastSeq++
+                        }
+                    },
+                    onDismiss = { showEditConnectionSheet = false },
                 )
             }
         }

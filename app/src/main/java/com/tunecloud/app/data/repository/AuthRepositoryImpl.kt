@@ -31,6 +31,9 @@ class AuthRepositoryImpl @Inject constructor(
         return preferences.getServerConfig().also { serverHolder.set(it) }
     }
 
+    override suspend fun getLastConnectionHint(): Pair<String, String> =
+        preferences.getLastConnectionHint()
+
     override suspend fun login(config: ServerConfig): Result<String> = runCatching {
         val normalized = config.copy(
             baseUrl = config.normalizedBaseUrl(),
@@ -49,6 +52,15 @@ class AuthRepositoryImpl @Inject constructor(
         preferences.saveServerConfig(normalized)
         serverHolder.set(normalized)
         response.serverVersion ?: response.type ?: "TuneCloud"
+    }
+
+    override suspend fun saveServerConfigDirect(config: ServerConfig) {
+        val normalized = config.copy(
+            baseUrl = config.normalizedBaseUrl(),
+            username = config.username.trim(),
+        )
+        preferences.saveServerConfig(normalized)
+        serverHolder.set(normalized)
     }
 
     override suspend fun logout() {
