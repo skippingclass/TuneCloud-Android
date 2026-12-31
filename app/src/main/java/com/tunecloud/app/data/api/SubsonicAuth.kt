@@ -56,7 +56,12 @@ object SubsonicUrlBuilder {
         return builder.build().toString()
     }
 
-    fun buildStreamUrl(config: ServerConfig?, songId: String, quality: StreamQuality): String? {
+    fun buildStreamUrl(
+        config: ServerConfig?,
+        songId: String,
+        quality: StreamQuality,
+        timeOffsetSec: Int = 0,
+    ): String? {
         if (config == null || !config.isValid || songId.isBlank()) return null
         val base = config.normalizedBaseUrl().toHttpUrlOrNull() ?: return null
         val builder = base.newBuilder()
@@ -68,6 +73,9 @@ object SubsonicUrlBuilder {
             quality.formatParam?.let { builder.addQueryParameter("format", it) }
             quality.maxBitRateKbps?.let { builder.addQueryParameter("maxBitRate", it.toString()) }
         }
+        if (timeOffsetSec > 0) {
+            builder.addQueryParameter("timeOffset", timeOffsetSec.toString())
+        }
 
         SubsonicAuth.authQueryParams(config).forEach { (k, v) ->
             builder.addQueryParameter(k, v)
@@ -76,5 +84,10 @@ object SubsonicUrlBuilder {
     }
 
     fun coverCacheKey(coverArtId: String, size: Int): String = "tc_cover_${coverArtId}_$size"
-    fun audioCacheKey(songId: String, quality: StreamQuality): String = "tc_audio_${songId}_${quality.name}"
+    fun audioCacheKey(songId: String, quality: StreamQuality, timeOffsetSec: Int = 0): String =
+        if (timeOffsetSec > 0) {
+            "tc_seek_${songId}_${quality.name}_$timeOffsetSec"
+        } else {
+            "tc_audio_${songId}_${quality.name}"
+        }
 }

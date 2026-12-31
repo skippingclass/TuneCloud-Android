@@ -206,12 +206,7 @@ fun FloatingMiniPlayer(
                             style = MaterialTheme.typography.titleSmall,
                             color = dynamicColors.onSurface,
                             maxLines = 1,
-                            modifier = Modifier
-                                .sharedBounds(
-                                    sharedContentState = rememberSharedContentState(key = "player_title"),
-                                    animatedVisibilityScope = animatedVisibilityScope,
-                                )
-                                .basicMarquee(),
+                            modifier = Modifier.basicMarquee(),
                         )
                         Text(
                             text = song.artist,

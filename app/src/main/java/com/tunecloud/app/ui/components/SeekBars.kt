@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +99,7 @@ fun WaveformSeekBar(
     trackColor: Color = Color.White.copy(alpha = 0.22f),
 ) {
     val haptic = LocalHapticFeedback.current
+    val latestOnSeek by rememberUpdatedState(onSeek)
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val displayed = if (isDragging) dragProgress else progress.coerceIn(0f, 1f)
@@ -129,7 +131,7 @@ fun WaveformSeekBar(
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSeek(frac)
+                    latestOnSeek(frac)
                 }
             }
             .pointerInput(songSeed) {
@@ -145,7 +147,7 @@ fun WaveformSeekBar(
                     },
                     onDragEnd = {
                         isDragging = false
-                        onSeek(dragProgress)
+                        latestOnSeek(dragProgress)
                     },
                     onDragCancel = { isDragging = false },
                 )
@@ -202,6 +204,7 @@ fun SlimSpotifySeekBar(
     trackColor: Color = Color.White.copy(alpha = 0.22f),
 ) {
     val haptic = LocalHapticFeedback.current
+    val latestOnSeek by rememberUpdatedState(onSeek)
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
     val displayed = if (isDragging) dragProgress else progress.coerceIn(0f, 1f)
@@ -231,7 +234,7 @@ fun SlimSpotifySeekBar(
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSeek(frac)
+                    latestOnSeek(frac)
                 }
             }
             .pointerInput(Unit) {
@@ -247,7 +250,7 @@ fun SlimSpotifySeekBar(
                     },
                     onDragEnd = {
                         isDragging = false
-                        onSeek(dragProgress)
+                        latestOnSeek(dragProgress)
                     },
                     onDragCancel = { isDragging = false },
                 )

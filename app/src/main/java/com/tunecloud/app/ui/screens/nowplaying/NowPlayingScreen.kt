@@ -370,7 +370,7 @@ fun NowPlayingScreen(
                             onCollapse = onCollapse,
                             onAddToPlaylist = { showAddToPlaylist = true },
                             onSeekFraction = { frac ->
-                                viewModel.playerController.seekTo((frac * playback.durationMs).toLong())
+                                viewModel.playerController.seekToFraction(frac)
                             },
                             onToggleStar = { viewModel.playerController.toggleCurrentSongStar() },
                             onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
@@ -423,7 +423,7 @@ fun NowPlayingScreen(
                             onCloseLyrics = { mode = NowPlayingMode.ARTWORK },
                             onSeekToMs = { viewModel.playerController.seekTo(it) },
                             onSeekFraction = { frac ->
-                                viewModel.playerController.seekTo((frac * playback.durationMs).toLong())
+                                viewModel.playerController.seekToFraction(frac)
                             },
                             onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
                             onOpenQueue = { activeSheet = ActiveNowPlayingSheet.QUEUE },
@@ -751,20 +751,13 @@ private fun EditorialArtworkPlayer(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            with(sharedTransitionScope) {
-                                Text(
-                                    text = song.title,
-                                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp),
-                                    color = dynamicColors.onSurface,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .sharedBounds(
-                                            sharedContentState = rememberSharedContentState(key = "player_title"),
-                                            animatedVisibilityScope = animatedVisibilityScope,
-                                        )
-                                        .basicMarquee(),
-                                )
-                            }
+                            Text(
+                                text = song.title,
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp),
+                                color = dynamicColors.onSurface,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(),
+                            )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),

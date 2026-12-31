@@ -344,6 +344,8 @@ internal fun KaraokeLyricLine(
     accentGlow: Color,
     modifier: Modifier = Modifier,
     fontStyle: FontStyle = FontStyle.Normal,
+    fontWeight: FontWeight = FontWeight.ExtraBold,
+    isBackgroundVocal: Boolean = false,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     onClick: (() -> Unit)? = null,
@@ -353,10 +355,18 @@ internal fun KaraokeLyricLine(
     var textLayoutResult by remember(line.text, fontSize) { mutableStateOf<TextLayoutResult?>(null) }
 
     val lineTextColor by animateColorAsState(
-        targetValue = when {
-            isActive -> Color.White
-            isPast -> Color.White.copy(alpha = 0.26f)
-            else -> Color.White.copy(alpha = 0.44f)
+        targetValue = if (isBackgroundVocal) {
+            when {
+                isActive -> Color.White.copy(alpha = 0.62f)
+                isPast -> Color.White.copy(alpha = 0.20f)
+                else -> Color.White.copy(alpha = 0.32f)
+            }
+        } else {
+            when {
+                isActive -> Color.White
+                isPast -> Color.White.copy(alpha = 0.26f)
+                else -> Color.White.copy(alpha = 0.44f)
+            }
         },
         animationSpec = tween(durationMillis = 220),
         label = "lyricLineColor",
@@ -372,9 +382,9 @@ internal fun KaraokeLyricLine(
 
                 val posMs = smoothPositionProvider()
                 val featherPx = 24.dp.toPx()
-                val litColor = Color.White
-                val midColor = Color.White.copy(alpha = 0.72f)
-                val dimColor = Color.White.copy(alpha = 0.34f)
+                val litColor = if (isBackgroundVocal) Color.White.copy(alpha = 0.68f) else Color.White
+                val midColor = if (isBackgroundVocal) Color.White.copy(alpha = 0.48f) else Color.White.copy(alpha = 0.72f)
+                val dimColor = if (isBackgroundVocal) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.34f)
 
                 val syllables = line.syllables
                 val charCursor: Float = when {
@@ -441,11 +451,11 @@ internal fun KaraokeLyricLine(
         style = MaterialTheme.typography.headlineMedium.copy(
             fontSize = fontSize,
             lineHeight = lineHeight,
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = fontWeight,
             fontStyle = fontStyle,
-            letterSpacing = (-0.35).sp,
-            // Soft luminous glow ONLY for non-offscreen active lines (never combined with SrcIn!)
-            shadow = if (isActive && !useSyllableSweep) {
+            letterSpacing = if (isBackgroundVocal) 0.sp else (-0.35).sp,
+            // Soft luminous glow ONLY for non-offscreen active main lines (never combined with SrcIn!)
+            shadow = if (isActive && !useSyllableSweep && !isBackgroundVocal) {
                 Shadow(
                     color = accentGlow.copy(alpha = 0.28f),
                     offset = Offset.Zero,
@@ -863,9 +873,11 @@ internal fun SpicyKaraokeLyricsScreen(
                                                     isActive = isActive,
                                                     isPast = isPast,
                                                     smoothPositionProvider = { smoothPosState.value },
-                                                    fontSize = 18.sp,
-                                                    lineHeight = 24.sp,
-                                                    fontStyle = FontStyle.Italic,
+                                                    fontSize = 15.5.sp,
+                                                    lineHeight = 20.sp,
+                                                    fontStyle = FontStyle.Normal,
+                                                    fontWeight = FontWeight.Normal,
+                                                    isBackgroundVocal = true,
                                                     accentGlow = palette.accentGlow,
                                                     onClick = { onSeekToMs(bg.startMs) },
                                                     modifier = Modifier.fillMaxWidth(),

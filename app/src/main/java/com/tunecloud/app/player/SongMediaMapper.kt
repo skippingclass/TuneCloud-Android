@@ -32,6 +32,7 @@ object SongMediaMapper {
         streamUrl: String,
         coverArtUrl: String?,
         quality: StreamQuality,
+        timeOffsetSec: Int = 0,
     ): MediaItem {
         val extras = Bundle().apply {
             putString(EXTRA_SONG_ID, song.id)
@@ -65,7 +66,7 @@ object SongMediaMapper {
         return MediaItem.Builder()
             .setMediaId(song.id)
             .setUri(Uri.parse(streamUrl))
-            .setCustomCacheKey(SubsonicUrlBuilder.audioCacheKey(song.id, quality))
+            .setCustomCacheKey(SubsonicUrlBuilder.audioCacheKey(song.id, quality, timeOffsetSec))
             .setMediaMetadata(metadata)
             .build()
     }

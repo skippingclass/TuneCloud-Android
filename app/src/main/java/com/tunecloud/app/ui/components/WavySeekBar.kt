@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ fun WavySeekBar(
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val latestOnSeek by rememberUpdatedState(onSeek)
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(progress.coerceIn(0f, 1f)) }
 
@@ -91,7 +93,7 @@ fun WavySeekBar(
                 detectTapGestures { offset ->
                     val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSeek(fraction)
+                    latestOnSeek(fraction)
                 }
             }
             .pointerInput(Unit) {
@@ -107,7 +109,7 @@ fun WavySeekBar(
                     },
                     onDragEnd = {
                         isDragging = false
-                        onSeek(dragProgress)
+                        latestOnSeek(dragProgress)
                     },
                     onDragCancel = {
                         isDragging = false

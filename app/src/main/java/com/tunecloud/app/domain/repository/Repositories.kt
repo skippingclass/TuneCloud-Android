@@ -31,7 +31,7 @@ interface AuthRepository {
     suspend fun login(config: ServerConfig): Result<String>
     suspend fun logout()
     fun buildCoverArtUrl(coverArtId: String?, size: Int = 600): String?
-    fun buildStreamUrl(songId: String, quality: StreamQuality): String?
+    fun buildStreamUrl(songId: String, quality: StreamQuality, timeOffsetSec: Int = 0): String?
 }
 
 interface LibraryRepository {

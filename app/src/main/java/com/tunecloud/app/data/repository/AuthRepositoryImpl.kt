@@ -59,6 +59,6 @@ class AuthRepositoryImpl @Inject constructor(
     override fun buildCoverArtUrl(coverArtId: String?, size: Int): String? =
         SubsonicUrlBuilder.buildCoverArtUrl(serverHolder.get(), coverArtId, size)
 
-    override fun buildStreamUrl(songId: String, quality: StreamQuality): String? =
-        SubsonicUrlBuilder.buildStreamUrl(serverHolder.get(), songId, quality)
+    override fun buildStreamUrl(songId: String, quality: StreamQuality, timeOffsetSec: Int): String? =
+        SubsonicUrlBuilder.buildStreamUrl(serverHolder.get(), songId, quality, timeOffsetSec)
 }
