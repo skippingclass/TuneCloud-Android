@@ -1,13 +1,18 @@
 package com.tunecloud.app.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -34,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -53,6 +59,14 @@ class TuneCloudPlaybackService : MediaSessionService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
     private var exoPlayer: ExoPlayer? = null
+    private var forwardingPlayer: TuneCloudForwardingPlayer? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var networkRecoveryJob: Job? = null
+    private var errorRetryJob: Job? = null
+    private var bufferingWatchdogJob: Job? = null
+    private var autoRetryCount: Int = 0
+    @Volatile
+    private var lastNetworkSignature: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -85,6 +99,7 @@ class TuneCloudPlaybackService : MediaSessionService() {
         exoPlayer = rawPlayer
 
         val player = TuneCloudForwardingPlayer(rawPlayer)
+        forwardingPlayer = player
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -156,9 +171,154 @@ class TuneCloudPlaybackService : MediaSessionService() {
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                autoRetryCount = 0
+                errorRetryJob?.cancel()
+                bufferingWatchdogJob?.cancel()
                 player.onMediaItemTransitioned(mediaItem, reason)
             }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                when (playbackState) {
+                    Player.STATE_READY -> {
+                        autoRetryCount = 0
+                        errorRetryJob?.cancel()
+                        bufferingWatchdogJob?.cancel()
+                    }
+                    Player.STATE_BUFFERING -> {
+                        if (rawPlayer.playWhenReady) {
+                            armBufferingWatchdog(rawPlayer, player)
+                        }
+                    }
+                    else -> {
+                        bufferingWatchdogJob?.cancel()
+                    }
+                }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (playWhenReady && rawPlayer.playbackState == Player.STATE_BUFFERING) {
+                    armBufferingWatchdog(rawPlayer, player)
+                } else if (!playWhenReady) {
+                    bufferingWatchdogJob?.cancel()
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                bufferingWatchdogJob?.cancel()
+                if (rawPlayer.mediaItemCount == 0 || !isRecoverableNetworkError(error)) return
+                if (autoRetryCount >= MAX_AUTO_RETRIES) return
+                autoRetryCount += 1
+                val attempt = autoRetryCount
+                val backoffMs = when (attempt) {
+                    1 -> 1_000L
+                    2 -> 2_200L
+                    else -> 3_500L
+                }
+                errorRetryJob?.cancel()
+                errorRetryJob = serviceScope.launch {
+                    delay(backoffMs)
+                    audioCacheManager.evictAllConnectionPools()
+                    player.recoverFromNetworkIssue()
+                }
+            }
         })
+
+        registerNetworkHandoverCallback(rawPlayer, player)
+    }
+
+    private fun isRecoverableNetworkError(error: PlaybackException): Boolean =
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE,
+            PlaybackException.ERROR_CODE_TIMEOUT -> true
+            else -> false
+        }
+
+    private fun armBufferingWatchdog(rawPlayer: ExoPlayer, player: TuneCloudForwardingPlayer) {
+        bufferingWatchdogJob?.cancel()
+        val initialBuffered = rawPlayer.bufferedPosition
+        val initialPos = rawPlayer.currentPosition
+        val initialMediaId = rawPlayer.currentMediaItem?.mediaId
+        bufferingWatchdogJob = serviceScope.launch {
+            delay(STUCK_BUFFERING_TIMEOUT_MS)
+            if (rawPlayer.playbackState == Player.STATE_BUFFERING &&
+                rawPlayer.playWhenReady &&
+                rawPlayer.mediaItemCount > 0 &&
+                rawPlayer.currentMediaItem?.mediaId == initialMediaId &&
+                rawPlayer.currentPosition == initialPos &&
+                rawPlayer.bufferedPosition <= initialBuffered + 500L &&
+                autoRetryCount < MAX_WATCHDOG_RETRIES
+            ) {
+                autoRetryCount += 1
+                audioCacheManager.evictAllConnectionPools()
+                player.recoverFromNetworkIssue()
+            }
+        }
+    }
+
+    private fun registerNetworkHandoverCallback(
+        rawPlayer: ExoPlayer,
+        player: TuneCloudForwardingPlayer,
+    ) {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull()
+                onNetworkTopologyChanged(network, caps, rawPlayer, player)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                onNetworkTopologyChanged(network, networkCapabilities, rawPlayer, player)
+            }
+
+            override fun onLost(network: Network) {
+                serviceScope.launch {
+                    audioCacheManager.evictAllConnectionPools()
+                }
+            }
+        }
+        runCatching {
+            cm.registerDefaultNetworkCallback(callback)
+            networkCallback = callback
+        }
+    }
+
+    private fun onNetworkTopologyChanged(
+        network: Network,
+        caps: NetworkCapabilities?,
+        rawPlayer: ExoPlayer,
+        player: TuneCloudForwardingPlayer,
+    ) {
+        val transports = buildString {
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true) append("W")
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true) append("C")
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) append("V")
+            if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true) append("E")
+        }
+        val signature = "${network}:$transports"
+        val previous = lastNetworkSignature
+        lastNetworkSignature = signature
+        // Ignore the very first callback emitted right on registration
+        if (previous == null || previous == signature) return
+
+        networkRecoveryJob?.cancel()
+        networkRecoveryJob = serviceScope.launch {
+            // Let Wi-Fi <-> LTE / Tailscale TUN settle briefly before opening fresh sockets
+            delay(450L)
+            audioCacheManager.evictAllConnectionPools()
+            autoRetryCount = 0
+            val needsRecovery = rawPlayer.mediaItemCount > 0 && (
+                rawPlayer.playerError != null ||
+                    (rawPlayer.playWhenReady &&
+                        (rawPlayer.playbackState == Player.STATE_BUFFERING || rawPlayer.playbackState == Player.STATE_IDLE))
+                )
+            if (needsRecovery) {
+                player.recoverFromNetworkIssue()
+            }
+        }
     }
 
     /**
@@ -422,13 +582,31 @@ class TuneCloudPlaybackService : MediaSessionService() {
             pendingOffsetMs = null
         }
 
-        private fun performServerTimeOffsetSeek(targetMs: Long) {
+        fun recoverFromNetworkIssue() {
+            if (delegate.mediaItemCount <= 0) return
+            val resumePosMs = getCurrentPosition().coerceAtLeast(0L)
+            val shouldPlay = delegate.playWhenReady
+            val isLiveTranscode = !super.isCurrentMediaItemSeekable() || activeOffsetMs() > 0L
+            if (isLiveTranscode) {
+                performServerTimeOffsetSeek(resumePosMs, forcePlay = shouldPlay)
+            } else {
+                delegate.prepare()
+                if (resumePosMs > 0L) {
+                    delegate.seekTo(resumePosMs)
+                }
+                if (shouldPlay) {
+                    delegate.play()
+                }
+            }
+        }
+
+        private fun performServerTimeOffsetSeek(targetMs: Long, forcePlay: Boolean? = null) {
             val idx = delegate.currentMediaItemIndex
             if (idx !in 0 until delegate.mediaItemCount) return
             val currentItem = delegate.getMediaItemAt(idx)
             val song = SongMediaMapper.fromMediaItem(currentItem)
             val wasQueued = SongMediaMapper.isUserQueued(currentItem)
-            val wasPlaying = delegate.isPlaying || delegate.playWhenReady
+            val wasPlaying = forcePlay ?: (delegate.isPlaying || delegate.playWhenReady)
             val offsetSec = (targetMs / 1000L).toInt().coerceAtLeast(0)
             val offsetMs = offsetSec * 1000L
 
@@ -543,11 +721,22 @@ class TuneCloudPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        networkCallback?.let { cb ->
+            runCatching {
+                val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
+        networkRecoveryJob?.cancel()
+        errorRetryJob?.cancel()
+        bufferingWatchdogJob?.cancel()
         serviceScope.cancel()
         mediaSession?.release()
         mediaSession = null
         exoPlayer?.release()
         exoPlayer = null
+        forwardingPlayer = null
         super.onDestroy()
     }
 
@@ -555,5 +744,8 @@ class TuneCloudPlaybackService : MediaSessionService() {
         const val EXTRA_OPEN_NOW_PLAYING = "open_now_playing"
         private const val CMD_TOGGLE_SHUFFLE = "com.tunecloud.app.CMD_TOGGLE_SHUFFLE"
         private const val CMD_CYCLE_REPEAT = "com.tunecloud.app.CMD_CYCLE_REPEAT"
+        private const val MAX_AUTO_RETRIES = 3
+        private const val MAX_WATCHDOG_RETRIES = 2
+        private const val STUCK_BUFFERING_TIMEOUT_MS = 14_000L
     }
 }

@@ -99,6 +99,8 @@ private class DynamicLruCacheEvictor(initialMaxBytes: Long) : CacheEvictor {
 class AudioCacheManager @Inject constructor(
     @ApplicationContext private val context: Context,
     @Named("stream") private val streamOkHttpClient: OkHttpClient,
+    private val apiOkHttpClient: OkHttpClient,
+    @Named("raw") private val rawOkHttpClient: OkHttpClient,
     private val preferences: AppPreferences,
 ) {
     private val cacheDir: File = File(context.cacheDir, "audio_stream_cache")
@@ -151,7 +153,15 @@ class AudioCacheManager @Inject constructor(
     }
 
     fun evictStreamConnectionPool() {
+        scope.launch {
+            evictAllConnectionPools()
+        }
+    }
+
+    suspend fun evictAllConnectionPools() = withContext(Dispatchers.IO) {
         runCatching { streamOkHttpClient.connectionPool.evictAll() }
+        runCatching { apiOkHttpClient.connectionPool.evictAll() }
+        runCatching { rawOkHttpClient.connectionPool.evictAll() }
     }
 
     suspend fun getCacheSizeBytes(): Long = withContext(Dispatchers.IO) {

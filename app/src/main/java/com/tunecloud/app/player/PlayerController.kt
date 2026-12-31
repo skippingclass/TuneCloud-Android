@@ -3,10 +3,12 @@ package com.tunecloud.app.player
 import android.content.ComponentName
 import android.content.Context
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import com.tunecloud.app.R
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.tunecloud.app.domain.model.Song
@@ -86,12 +88,14 @@ data class PlaybackUiState(
         get() = queueUserQueuedFlags.getOrNull(currentIndex) == true
 }
 
+@OptIn(UnstableApi::class)
 @Singleton
 class PlayerController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
     private val settingsRepository: SettingsRepository,
+    private val audioCacheManager: AudioCacheManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(PlaybackUiState())
@@ -133,6 +137,12 @@ class PlayerController @Inject constructor(
                 }
             }
             scheduleQueueSync()
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY && _state.value.errorMessage != null) {
+                _state.update { it.copy(errorMessage = null) }
+            }
         }
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -180,12 +190,16 @@ class PlayerController @Inject constructor(
     }
 
     fun ensureConnected() {
-        if (controller != null || connectDeferred?.isActive == true) return
+        if (controller?.isConnected == true || connectDeferred?.isActive == true) return
         scope.launch { requireController(emitError = false) }
     }
 
     private suspend fun requireController(emitError: Boolean = true): MediaController? {
-        controller?.let { return it }
+        controller?.let { existingMc ->
+            if (existingMc.isConnected) return existingMc
+            runCatching { existingMc.release() }
+            controller = null
+        }
         val existing = connectDeferred
         if (existing != null && existing.isActive) {
             val result = existing.await()
@@ -197,9 +211,19 @@ class PlayerController @Inject constructor(
         val deferred = scope.async {
             try {
                 val token = SessionToken(context, ComponentName(context, TuneCloudPlaybackService::class.java))
-                val mc = MediaController.Builder(context, token).buildAsync().await()
+                val mc = MediaController.Builder(context, token)
+                    .setListener(object : MediaController.Listener {
+                        override fun onDisconnected(disconnected: MediaController) {
+                            if (controller === disconnected) {
+                                controller = null
+                                stopPositionTicker()
+                            }
+                        }
+                    })
+                    .buildAsync()
+                    .await()
                 val prev = controller
-                if (prev != null && prev !== mc) {
+                if (prev != null && prev.isConnected && prev !== mc) {
                     runCatching { mc.release() }
                     prev
                 } else {
@@ -423,41 +447,62 @@ class PlayerController @Inject constructor(
             pendingSeekJob = scope.launch {
                 delay(115L)
                 pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 2_200L
-                val activeMc = controller ?: return@launch
+                val activeMc = controller?.takeIf { it.isConnected } ?: return@launch
                 if (targetIdx in 0 until activeMc.mediaItemCount) {
+                    val needsPrepare = activeMc.playbackState == Player.STATE_IDLE || activeMc.playerError != null
+                    if (needsPrepare) {
+                        audioCacheManager.evictAllConnectionPools()
+                        _state.update { it.copy(errorMessage = null) }
+                    }
                     activeMc.seekTo(targetIdx, 0L)
+                    if (needsPrepare) activeMc.prepare()
                     if (autoPlay && !activeMc.isPlaying) activeMc.play()
                 }
             }
         } else {
             pendingSeekJob = null
+            val needsPrepare = mc.playbackState == Player.STATE_IDLE || mc.playerError != null
+            if (needsPrepare) {
+                audioCacheManager.evictStreamConnectionPool()
+                _state.update { it.copy(errorMessage = null) }
+            }
             mc.seekTo(targetIdx, 0L)
+            if (needsPrepare) mc.prepare()
             if (autoPlay && !mc.isPlaying) mc.play()
         }
     }
 
     fun skipToQueueIndex(index: Int) {
-        val mc = controller ?: return
+        val mc = controller?.takeIf { it.isConnected } ?: return
         val currentQueue = _state.value.queue
         if (index !in 0 until mc.mediaItemCount) return
         val targetSong = currentQueue.getOrNull(index)
         if (targetSong != null) {
             dispatchOptimisticIndexSkip(mc, index, targetSong, autoPlay = true)
         } else {
+            val needsPrepare = mc.playbackState == Player.STATE_IDLE || mc.playerError != null
             mc.seekTo(index, 0L)
+            if (needsPrepare) mc.prepare()
             if (!mc.isPlaying) mc.play()
         }
     }
 
     fun togglePlayPause() {
-        val mc = controller ?: return
-        if (mc.isPlaying) {
-            mc.pause()
-        } else {
-            if (mc.playbackState == Player.STATE_ENDED && mc.mediaItemCount > 0) {
-                mc.seekTo(0, 0L)
+        scope.launch {
+            val mc = requireController() ?: return@launch
+            if (mc.isPlaying) {
+                mc.pause()
+            } else {
+                if (mc.playbackState == Player.STATE_ENDED && mc.mediaItemCount > 0) {
+                    mc.seekTo(0, 0L)
+                }
+                if (mc.playbackState == Player.STATE_IDLE || mc.playerError != null) {
+                    audioCacheManager.evictAllConnectionPools()
+                    _state.update { it.copy(errorMessage = null) }
+                    mc.prepare()
+                }
+                mc.play()
             }
-            mc.play()
         }
     }
 
@@ -511,7 +556,14 @@ class PlayerController @Inject constructor(
                 )
             }
         }
+        val needsPrepare = mc.playbackState == Player.STATE_IDLE || mc.playerError != null
         mc.seekToNextMediaItem()
+        if (needsPrepare) {
+            audioCacheManager.evictStreamConnectionPool()
+            _state.update { it.copy(errorMessage = null) }
+            mc.prepare()
+            mc.play()
+        }
     }
 
     fun skipPrevious() {
@@ -556,7 +608,14 @@ class PlayerController @Inject constructor(
                 )
             }
         }
+        val needsPrepare = mc.playbackState == Player.STATE_IDLE || mc.playerError != null
         mc.seekToPreviousMediaItem()
+        if (needsPrepare) {
+            audioCacheManager.evictStreamConnectionPool()
+            _state.update { it.copy(errorMessage = null) }
+            mc.prepare()
+            mc.play()
+        }
     }
 
     fun toggleShuffle() {

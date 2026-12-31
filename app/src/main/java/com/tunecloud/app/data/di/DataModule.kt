@@ -26,6 +26,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.serialization.json.Json
+import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -57,6 +58,7 @@ object DataModule {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(4, 30, TimeUnit.SECONDS))
             .retryOnConnectionFailure(true)
 
         if (BuildConfig.DEBUG) {
@@ -77,8 +79,9 @@ object DataModule {
         val builder = OkHttpClient.Builder()
             .addInterceptor(authInterceptor)
             .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(5, 30, TimeUnit.SECONDS))
             .retryOnConnectionFailure(true)
 
         if (BuildConfig.DEBUG) {
@@ -93,17 +96,18 @@ object DataModule {
 
     /**
      * Dedicated OkHttp client for Media3 audio streaming:
-     * - Infinite read timeout so paused / full-buffer ExoPlayer streams over Tailscale / VPN / live transcode
-     *   are NEVER killed by OkHttp's 30s idle read timeout.
-     * - HTTP/2 ping keepalive + retry on connection failure for seamless Wi-Fi <-> LTE <-> Tailscale handovers.
+     * - Bounded readTimeout (20s) + short idle pool (25s) so half-open TCP sockets after Wi-Fi <-> LTE
+     *   or Tailscale DERP <-> Direct handovers NEVER hang forever; TuneCloudPlaybackService auto-recovers
+     *   seamlessly from the exact timestamp on fresh sockets.
      */
     @Provides
     @Singleton
     @Named("stream")
     fun provideStreamOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
+        .connectionPool(ConnectionPool(4, 25, TimeUnit.SECONDS))
         .pingInterval(20, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
