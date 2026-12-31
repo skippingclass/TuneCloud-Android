@@ -1,5 +1,6 @@
 package com.tunecloud.app.ui.screens.nowplaying
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -18,8 +19,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,7 +98,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -136,7 +142,9 @@ import com.tunecloud.app.ui.components.resolveArtistChoices
 import com.tunecloud.app.ui.theme.DynamicPlayerColors
 import com.tunecloud.app.ui.theme.LocalDesignSettings
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.isActive
 import kotlin.math.absoluteValue
 import kotlin.math.roundToInt
 
@@ -169,6 +177,9 @@ fun NowPlayingScreen(
     val song = playback.currentSong ?: return
 
     var mode by remember { mutableStateOf(NowPlayingMode.ARTWORK) }
+    BackHandler(enabled = mode == NowPlayingMode.LYRICS) {
+        mode = NowPlayingMode.ARTWORK
+    }
     var activeSheet by remember { mutableStateOf(ActiveNowPlayingSheet.NONE) }
     var artistPickerChoices by remember { mutableStateOf<List<ArtistRef>?>(null) }
     var showAddToPlaylist by remember { mutableStateOf(false) }
@@ -1018,8 +1029,10 @@ private fun QueueBottomSheet(
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val rowHeightPx = with(density) { 64.dp.toPx() }
+    val handleZonePx = with(density) { 64.dp.toPx() }
+    val autoScrollEdgePx = with(density) { 58.dp.toPx() }
 
-    // Stable per-item UIDs so pointerInput NEVER resets during drag-to-reorder (zero lag, 120fps!)
+    // Stable per-item UIDs so drag-to-reorder runs 100% locally at 120fps on the stationary LazyColumn
     var nextUid by remember { mutableIntStateOf(queue.size + 1) }
     var localEntries by remember {
         mutableStateOf(
@@ -1029,7 +1042,11 @@ private fun QueueBottomSheet(
     var draggingUid by remember { mutableStateOf<Long?>(null) }
     var dragStartIndex by remember { mutableIntStateOf(-1) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var dragPointerY by remember { mutableFloatStateOf(-1f) }
     var editMode by remember { mutableStateOf(false) }
+
+    val latestCurrentIndex by rememberUpdatedState(currentIndex)
+    val latestOnMoveItem by rememberUpdatedState(onMoveItem)
 
     // Sync external queue changes into localEntries ONLY when not actively dragging
     LaunchedEffect(queue) {
@@ -1051,10 +1068,56 @@ private fun QueueBottomSheet(
         initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0),
     )
 
+    // Smooth edge auto-scroll while dragging near top or bottom of the list
+    LaunchedEffect(draggingUid) {
+        val activeUid = draggingUid ?: return@LaunchedEffect
+        while (isActive && draggingUid == activeUid) {
+            val viewportHeight = listState.layoutInfo.viewportSize.height.toFloat()
+            val y = dragPointerY
+            if (viewportHeight > 0f && y >= 0f) {
+                val scrollDelta = when {
+                    y < autoScrollEdgePx -> -((autoScrollEdgePx - y) / autoScrollEdgePx) * 18f
+                    y > viewportHeight - autoScrollEdgePx -> ((y - (viewportHeight - autoScrollEdgePx)) / autoScrollEdgePx) * 18f
+                    else -> 0f
+                }
+                if (scrollDelta != 0f) {
+                    val consumed = listState.scrollBy(scrollDelta)
+                    if (consumed != 0f) {
+                        dragOffsetY += consumed
+                        // Check if scrolling crossed a row boundary
+                        val curIdx = localEntries.indexOfFirst { it.uid == activeUid }
+                        if (curIdx >= 0) {
+                            while (dragOffsetY > rowHeightPx * 0.52f && curIdx + 1 <= localEntries.lastIndex) {
+                                val nextList = localEntries.toMutableList()
+                                val item = nextList.removeAt(curIdx)
+                                nextList.add(curIdx + 1, item)
+                                localEntries = nextList
+                                dragOffsetY -= rowHeightPx
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                break
+                            }
+                            while (dragOffsetY < -rowHeightPx * 0.52f && curIdx - 1 >= 0) {
+                                val nextList = localEntries.toMutableList()
+                                val item = nextList.removeAt(curIdx)
+                                nextList.add(curIdx - 1, item)
+                                localEntries = nextList
+                                dragOffsetY += rowHeightPx
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            delay(16L)
+        }
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = TuneCloudSheetShape,
         containerColor = Color(0xFF141518),
+        sheetGesturesEnabled = draggingUid == null,
         dragHandle = { TuneCloudSheetDragHandle() },
     ) {
         Column(
@@ -1142,12 +1205,89 @@ private fun QueueBottomSheet(
 
             Spacer(Modifier.height(6.dp))
 
-            // Flat, clean Spotify-like Queue List — ZERO pills/cards around rows, 120fps local-first drag!
+            // Flat, clean Spotify-like Queue List — parent-intercepted 120fps drag (NEVER stolen by sheet/scroll!)
             LazyColumn(
                 state = listState,
+                userScrollEnabled = draggingUid == null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            // Capture down on Initial pass BEFORE LazyColumn or ModalBottomSheet can steal the touch!
+                            val down = awaitFirstDown(
+                                requireUnconsumed = false,
+                                pass = PointerEventPass.Initial,
+                            )
+                            val inHandleZone = down.position.x >= (size.width - handleZonePx)
+                            if (!inHandleZone) return@awaitEachGesture
+
+                            val hitItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+                                down.position.y >= info.offset.toFloat() &&
+                                    down.position.y <= (info.offset + info.size).toFloat()
+                            } ?: return@awaitEachGesture
+
+                            val hitIndex = hitItem.index
+                            if (hitIndex !in localEntries.indices || hitIndex == latestCurrentIndex) {
+                                return@awaitEachGesture
+                            }
+
+                            val activeUid = localEntries[hitIndex].uid
+                            down.consume()
+                            draggingUid = activeUid
+                            dragStartIndex = hitIndex
+                            dragOffsetY = 0f
+                            dragPointerY = down.position.y
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (change.changedToUpIgnoreConsumed() || !change.pressed) {
+                                        change.consume()
+                                        break
+                                    }
+                                    val dy = change.positionChange().y
+                                    change.consume()
+                                    dragPointerY = change.position.y
+                                    dragOffsetY += dy
+
+                                    var curIdx = localEntries.indexOfFirst { it.uid == activeUid }
+                                    if (curIdx >= 0) {
+                                        while (dragOffsetY > rowHeightPx * 0.52f && curIdx + 1 <= localEntries.lastIndex) {
+                                            val nextList = localEntries.toMutableList()
+                                            val item = nextList.removeAt(curIdx)
+                                            nextList.add(curIdx + 1, item)
+                                            localEntries = nextList
+                                            curIdx += 1
+                                            dragOffsetY -= rowHeightPx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        while (dragOffsetY < -rowHeightPx * 0.52f && curIdx - 1 >= 0) {
+                                            val nextList = localEntries.toMutableList()
+                                            val item = nextList.removeAt(curIdx)
+                                            nextList.add(curIdx - 1, item)
+                                            localEntries = nextList
+                                            curIdx -= 1
+                                            dragOffsetY += rowHeightPx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                }
+                            } finally {
+                                val endIdx = localEntries.indexOfFirst { it.uid == activeUid }
+                                val startIdx = dragStartIndex
+                                draggingUid = null
+                                dragStartIndex = -1
+                                dragOffsetY = 0f
+                                dragPointerY = -1f
+                                if (startIdx >= 0 && endIdx >= 0 && startIdx != endIdx) {
+                                    latestOnMoveItem(startIdx, endIdx)
+                                }
+                            }
+                        }
+                    },
                 contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp),
             ) {
                 itemsIndexed(entries, key = { _, e -> e.uid }) { index, entry ->
@@ -1158,15 +1298,27 @@ private fun QueueBottomSheet(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (isDragging) Modifier else Modifier.animateItem())
-                            .zIndex(if (isDragging) 20f else 0f)
+                            .then(
+                                if (isDragging) {
+                                    Modifier
+                                } else {
+                                    Modifier.animateItem(
+                                        placementSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMedium,
+                                        ),
+                                    )
+                                }
+                            )
+                            .zIndex(if (isDragging) 30f else 0f)
                             .graphicsLayer {
                                 translationY = if (isDragging) dragOffsetY else 0f
-                                scaleX = if (isDragging) 1.015f else 1f
-                                scaleY = if (isDragging) 1.015f else 1f
+                                scaleX = if (isDragging) 1.02f else 1f
+                                scaleY = if (isDragging) 1.02f else 1f
+                                shadowElevation = if (isDragging) 22f else 0f
                             }
                             .background(
-                                if (isDragging) Color.White.copy(alpha = 0.09f) else Color.Transparent
+                                if (isDragging) Color(0xFF23252C) else Color.Transparent
                             )
                             .clickable(enabled = draggingUid == null) { onSelectIndex(index) }
                             .height(64.dp)
@@ -1243,7 +1395,6 @@ private fun QueueBottomSheet(
                         Spacer(Modifier.width(8.dp))
 
                         if (isCurrent) {
-                            // Clean circular Play/Pause button right on the active track row (like Spotify!)
                             Surface(
                                 onClick = onTogglePlayPause,
                                 shape = CircleShape,
@@ -1262,69 +1413,14 @@ private fun QueueBottomSheet(
                                 }
                             }
                         } else {
-                            // Right-aligned 120fps drag handle (zero IPC calls while dragging!)
                             Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .pointerInput(entry.uid) {
-                                        detectDragGestures(
-                                            onDragStart = {
-                                                val startIdx = localEntries.indexOfFirst { it.uid == entry.uid }
-                                                if (startIdx >= 0) {
-                                                    draggingUid = entry.uid
-                                                    dragStartIndex = startIdx
-                                                    dragOffsetY = 0f
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                }
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                if (draggingUid != entry.uid) return@detectDragGestures
-                                                dragOffsetY += dragAmount.y
-                                                val steps = (dragOffsetY / rowHeightPx).toInt()
-                                                if (steps != 0) {
-                                                    val curIdx = localEntries.indexOfFirst { it.uid == entry.uid }
-                                                    if (curIdx >= 0) {
-                                                        val target = (curIdx + steps).coerceIn(0, localEntries.lastIndex)
-                                                        if (target != curIdx) {
-                                                            val mutable = localEntries.toMutableList()
-                                                            val item = mutable.removeAt(curIdx)
-                                                            mutable.add(target, item)
-                                                            localEntries = mutable
-                                                            dragOffsetY -= (target - curIdx) * rowHeightPx
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val endIdx = localEntries.indexOfFirst { it.uid == entry.uid }
-                                                val startIdx = dragStartIndex
-                                                draggingUid = null
-                                                dragStartIndex = -1
-                                                dragOffsetY = 0f
-                                                if (startIdx >= 0 && endIdx >= 0 && startIdx != endIdx) {
-                                                    onMoveItem(startIdx, endIdx)
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                val endIdx = localEntries.indexOfFirst { it.uid == entry.uid }
-                                                val startIdx = dragStartIndex
-                                                draggingUid = null
-                                                dragStartIndex = -1
-                                                dragOffsetY = 0f
-                                                if (startIdx >= 0 && endIdx >= 0 && startIdx != endIdx) {
-                                                    onMoveItem(startIdx, endIdx)
-                                                }
-                                            },
-                                        )
-                                    },
+                                modifier = Modifier.size(44.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.DragHandle,
                                     contentDescription = tr(R.string.queue_drag),
-                                    tint = Color.White.copy(alpha = 0.56f),
+                                    tint = if (isDragging) Color.White else Color.White.copy(alpha = 0.56f),
                                     modifier = Modifier.size(22.dp),
                                 )
                             }

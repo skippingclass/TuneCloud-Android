@@ -252,10 +252,6 @@ private fun AuthenticatedAppShell(
         }
     }
 
-    BackHandler(enabled = nowPlayingExpanded) {
-        nowPlayingExpanded = false
-    }
-
     val homeLabel = tr(R.string.nav_home)
     val searchLabel = tr(R.string.nav_search)
     val libraryLabel = tr(R.string.nav_library)
@@ -272,6 +268,11 @@ private fun AuthenticatedAppShell(
     // Keep the floating nav pill visible everywhere (including Settings & detail screens)
     val showBottomBar = currentDest != null
     val isOnSettings = currentDest?.hasRoute<SettingsRoute>() == true
+    val isTopLevelDest = currentDest != null && (
+        currentDest.hasRoute<HomeRoute>() ||
+            currentDest.hasRoute<SearchRoute>() ||
+            currentDest.hasRoute<LibraryRoute>()
+        )
     var lastTopTabIndex by remember { mutableStateOf(0) }
     val activeTabIndex = when {
         currentDest == null -> lastTopTabIndex
@@ -303,22 +304,42 @@ private fun AuthenticatedAppShell(
                     navController = navController,
                     startDestination = HomeRoute,
                     enterTransition = {
-                        fadeIn(tween(240)) + scaleIn(
-                            initialScale = 0.965f,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                        )
+                        val toTop = targetState.destination.hasRoute<HomeRoute>() ||
+                            targetState.destination.hasRoute<SearchRoute>() ||
+                            targetState.destination.hasRoute<LibraryRoute>()
+                        val fromTop = initialState.destination.hasRoute<HomeRoute>() ||
+                            initialState.destination.hasRoute<SearchRoute>() ||
+                            initialState.destination.hasRoute<LibraryRoute>()
+                        if (toTop && fromTop) {
+                            fadeIn(tween(190))
+                        } else {
+                            fadeIn(tween(220)) + scaleIn(
+                                initialScale = 0.97f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                            )
+                        }
                     },
                     exitTransition = {
-                        fadeOut(tween(180)) + scaleOut(targetScale = 0.98f)
+                        val toTop = targetState.destination.hasRoute<HomeRoute>() ||
+                            targetState.destination.hasRoute<SearchRoute>() ||
+                            targetState.destination.hasRoute<LibraryRoute>()
+                        val fromTop = initialState.destination.hasRoute<HomeRoute>() ||
+                            initialState.destination.hasRoute<SearchRoute>() ||
+                            initialState.destination.hasRoute<LibraryRoute>()
+                        if (toTop && fromTop) {
+                            fadeOut(tween(150))
+                        } else {
+                            fadeOut(tween(160))
+                        }
                     },
                     popEnterTransition = {
-                        fadeIn(tween(240)) + scaleIn(initialScale = 0.97f)
+                        fadeIn(tween(200))
                     },
                     popExitTransition = {
-                        fadeOut(tween(180)) + scaleOut(targetScale = 0.95f)
+                        fadeOut(tween(170)) + scaleOut(targetScale = 0.965f)
                     },
                     modifier = Modifier
                         .fillMaxSize()
@@ -531,25 +552,37 @@ private fun AuthenticatedAppShell(
                                         onClick = {
                                             lastTopTabIndex = index
                                             if (dest.route == HomeRoute) {
-                                                // Always return straight to the root Home screen, clearing Album/Artist/Settings above it
-                                                val popped = navController.popBackStack(HomeRoute, inclusive = false)
-                                                if (!popped) {
-                                                    navController.navigate(HomeRoute) {
-                                                        popUpTo(navController.graph.findStartDestination().id) {
-                                                            inclusive = false
+                                                // Always smoothly pop straight back to the live root Home screen
+                                                if (currentDest?.hasRoute<HomeRoute>() != true) {
+                                                    val popped = navController.popBackStack(HomeRoute, inclusive = false)
+                                                    if (!popped) {
+                                                        navController.navigate(HomeRoute) {
+                                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                                inclusive = false
+                                                            }
+                                                            launchSingleTop = true
                                                         }
-                                                        launchSingleTop = true
                                                     }
                                                 }
                                             } else {
-                                                // Navigate cleanly to the root of Search / Library without restoring stale detail screens
-                                                navController.navigate(dest.route) {
-                                                    popUpTo(navController.graph.findStartDestination().id) {
-                                                        inclusive = false
-                                                        saveState = false
+                                                // If this tab is already in the current back stack (under a detail screen), smoothly pop to its root!
+                                                val alreadyOnRoute = when (dest.route) {
+                                                    SearchRoute -> currentDest?.hasRoute<SearchRoute>() == true
+                                                    LibraryRoute -> currentDest?.hasRoute<LibraryRoute>() == true
+                                                    else -> false
+                                                }
+                                                if (!alreadyOnRoute) {
+                                                    val poppedToExistingRoot = navController.popBackStack(dest.route, inclusive = false)
+                                                    if (!poppedToExistingRoot) {
+                                                        navController.navigate(dest.route) {
+                                                            popUpTo(navController.graph.findStartDestination().id) {
+                                                                // Don't freeze transient detail/settings screens into saved state
+                                                                saveState = isTopLevelDest
+                                                            }
+                                                            launchSingleTop = true
+                                                            restoreState = true
+                                                        }
                                                     }
-                                                    launchSingleTop = true
-                                                    restoreState = false
                                                 }
                                             }
                                         },
@@ -565,11 +598,15 @@ private fun AuthenticatedAppShell(
             }
 
             // Full-Screen Immersive Now Playing with Shared Element Morph
+            // BackHandler lives AFTER NavHost so it sits on TOP of OnBackPressedDispatcher's LIFO stack!
             AnimatedVisibility(
                 visible = nowPlayingExpanded && currentSong != null,
                 enter = fadeIn(tween(220)),
                 exit = fadeOut(tween(180)),
             ) {
+                BackHandler(enabled = nowPlayingExpanded) {
+                    nowPlayingExpanded = false
+                }
                 NowPlayingScreen(
                     dynamicColors = dynamicColors,
                     sharedTransitionScope = sharedScope,

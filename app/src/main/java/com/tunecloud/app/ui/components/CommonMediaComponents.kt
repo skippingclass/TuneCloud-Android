@@ -485,9 +485,11 @@ private fun SwipeRightToQueueWrapper(
 
     val thresholdPx = with(density) { 78.dp.toPx() }
     val maxDragPx = with(density) { 116.dp.toPx() }
+    val leftBackEdgeExclusionPx = with(density) { 28.dp.toPx() }
     val offsetX = remember(songId) { Animatable(0f) }
     var rawDrag by remember(songId) { mutableStateOf(0f) }
     var crossedThreshold by remember(songId) { mutableStateOf(false) }
+    var ignoreGesture by remember(songId) { mutableStateOf(false) }
 
     val progress = (offsetX.value / thresholdPx).coerceIn(0f, 1f)
     val isArmed = offsetX.value >= thresholdPx
@@ -567,11 +569,14 @@ private fun SwipeRightToQueueWrapper(
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
                 .pointerInput(songId) {
                     detectHorizontalDragGestures(
-                        onDragStart = {
+                        onDragStart = { startOffset ->
                             rawDrag = 0f
                             crossedThreshold = false
+                            // Never compete with Android's left-edge system Back gesture
+                            ignoreGesture = startOffset.x < leftBackEdgeExclusionPx
                         },
                         onHorizontalDrag = { change, dragAmount ->
+                            if (ignoreGesture) return@detectHorizontalDragGestures
                             // Only intercept rightward swipes (ignore left swipes)
                             val nextRaw = (rawDrag + dragAmount).coerceAtLeast(0f)
                             if (nextRaw > 0f || rawDrag > 0f) {
@@ -592,9 +597,10 @@ private fun SwipeRightToQueueWrapper(
                             }
                         },
                         onDragEnd = {
-                            val trigger = offsetX.value >= thresholdPx
+                            val trigger = !ignoreGesture && offsetX.value >= thresholdPx
                             rawDrag = 0f
                             crossedThreshold = false
+                            ignoreGesture = false
                             if (trigger) {
                                 latestOnQueue()
                             }
@@ -611,6 +617,7 @@ private fun SwipeRightToQueueWrapper(
                         onDragCancel = {
                             rawDrag = 0f
                             crossedThreshold = false
+                            ignoreGesture = false
                             scope.launch {
                                 offsetX.animateTo(
                                     targetValue = 0f,
