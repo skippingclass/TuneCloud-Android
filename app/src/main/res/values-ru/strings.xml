@@ -127,6 +127,7 @@
     <string name="sleep_timer_title">Таймер сна</string>
     <string name="sleep_timer_remaining">Остановится через %1$s</string>
     <string name="sleep_timer_minutes">%1$d минут</string>
+    <string name="sleep_timer_start">Включить на %1$d мин</string>
     <string name="sleep_timer_disable">Отключить таймер</string>
     <string name="lyrics_title">Текст песни</string>
     <string name="lyrics_expand">Развернуть текст</string>
@@ -149,7 +150,7 @@
     <string name="feedback_added_to_queue">В очереди: %1$s</string>
     <string name="feedback_playing_next">Следующим: %1$s</string>
     <string name="feedback_added_tracks_to_queue">В очередь добавлено треков: %1$s</string>
-    <string name="swipe_to_queue_label">В очередь</string>
+    <string name="swipe_to_queue_label">Следующим</string>
     <string name="playlist_menu_title">Меню плейлиста</string>
     <string name="playlist_add_all_to_queue">Добавить всё в очередь</string>
     <string name="playlist_delete_confirm_title">Удалить плейлист?</string>

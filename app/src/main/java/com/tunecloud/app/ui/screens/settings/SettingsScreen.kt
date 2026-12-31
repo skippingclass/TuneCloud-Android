@@ -44,13 +44,17 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -393,26 +397,99 @@ fun SettingsScreen(
             }
         }
 
-        // Stream quality
+        // Stream quality — Material 3 Expressive stepped bitrate slider
         item {
+            val haptic = LocalHapticFeedback.current
+            val orderedQualities = remember {
+                listOf(
+                    StreamQuality.OPUS_128,
+                    StreamQuality.MP3_192,
+                    StreamQuality.OPUS_192,
+                    StreamQuality.AAC_256,
+                    StreamQuality.MP3_320,
+                    StreamQuality.ORIGINAL,
+                )
+            }
+            val currentIdx = orderedQualities.indexOf(s.streamQuality).coerceAtLeast(0)
+            val isLossless = s.streamQuality == StreamQuality.ORIGINAL
+
             SettingsCard(
                 title = tr(R.string.settings_section_quality),
                 icon = Icons.Rounded.HighQuality,
             ) {
-                StreamQuality.entries.forEach { quality ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { viewModel.setStreamQuality(quality) }
-                            .padding(vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = s.streamQuality.localizedLabel(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (isLossless) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isLossless) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                        border = BorderStroke(
+                            0.7.dp,
+                            if (isLossless) MaterialTheme.colorScheme.primary.copy(alpha = 0.36f) else LocalHairlineBorder.current,
+                        ),
                     ) {
-                        RadioButton(
-                            selected = s.streamQuality == quality,
-                            onClick = { viewModel.setStreamQuality(quality) },
+                        Text(
+                            text = if (isLossless) "FLAC" else s.streamQuality.shortLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isLossless) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Text(quality.localizedLabel(), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Slider(
+                    value = currentIdx.toFloat(),
+                    onValueChange = { raw ->
+                        val nextIdx = raw.roundToInt().coerceIn(0, orderedQualities.lastIndex)
+                        if (nextIdx != currentIdx) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            viewModel.setStreamQuality(orderedQualities[nextIdx])
+                        }
+                    },
+                    valueRange = 0f..orderedQualities.lastIndex.toFloat(),
+                    steps = orderedQualities.size - 2,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    val stopLabels = listOf("128k", "192k", "Opus", "256k", "320k", "Orig")
+                    orderedQualities.forEachIndexed { idx, quality ->
+                        val active = idx == currentIdx
+                        Text(
+                            text = stopLabels[idx],
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = if (active) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
+                            },
+                            modifier = Modifier
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    viewModel.setStreamQuality(quality)
+                                }
+                                .padding(horizontal = 2.dp, vertical = 2.dp),
+                        )
                     }
                 }
             }

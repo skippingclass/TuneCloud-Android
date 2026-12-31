@@ -7,6 +7,8 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
@@ -51,19 +53,176 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 private const val MAX_MOTION_CACHE_BYTES = 120L * 1024L * 1024L
 private const val CACHE_VERSION_PREFIX = "v2_"
 
+private data class PreparedMotionVideo(
+    val file: File,
+    val fallbackClipStartMs: Long,
+)
+
+/**
+ * In-memory index of already downloaded & remuxed motion MP4s so re-opening Now Playing
+ * resolves the local file synchronously on frame 0 with zero IO hop.
+ */
+private val preparedMotionMemoryCache = ConcurrentHashMap<String, PreparedMotionVideo>()
+
+/**
+ * Keeps the most recently used motion-cover [ExoPlayer] warm (paused, surface detached) across
+ * Now Playing collapse/re-expand for up to 35 seconds so re-expanding renders frame 1 in ~16ms
+ * instead of cold-starting a new MediaCodec decoder for 1–2 seconds.
+ */
+@OptIn(UnstableApi::class)
+private object WarmMotionPlayerPool {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pooledKey: String? = null
+    private var pooledPlayer: ExoPlayer? = null
+    private var pooledVideoWidth: Int = 0
+    private var pooledVideoHeight: Int = 0
+    private var pendingReleaseRunnable: Runnable? = null
+
+    data class BorrowedPlayer(
+        val player: ExoPlayer,
+        val wasWarm: Boolean,
+        val knownWidth: Int,
+        val knownHeight: Int,
+    )
+
+    fun borrowOrCreate(
+        context: Context,
+        video: PreparedMotionVideo,
+    ): BorrowedPlayer {
+        val key = "${video.file.absolutePath}|${video.fallbackClipStartMs}"
+        if (pooledKey == key && pooledPlayer != null) {
+            cancelScheduledRelease()
+            val player = pooledPlayer!!
+            val w = pooledVideoWidth
+            val h = pooledVideoHeight
+            pooledKey = null
+            pooledPlayer = null
+            pooledVideoWidth = 0
+            pooledVideoHeight = 0
+            return BorrowedPlayer(player, wasWarm = true, knownWidth = w, knownHeight = h)
+        }
+
+        // Different album -> release any stale pooled player before allocating a new one
+        releasePooledNow()
+        val fresh = buildSilentLoopingPlayer(context, video)
+        return BorrowedPlayer(fresh, wasWarm = false, knownWidth = 0, knownHeight = 0)
+    }
+
+    fun returnOrRelease(
+        video: PreparedMotionVideo,
+        player: ExoPlayer,
+        videoWidth: Int,
+        videoHeight: Int,
+        keepWarm: Boolean,
+    ) {
+        player.clearVideoSurface()
+        if (!keepWarm) {
+            player.release()
+            return
+        }
+        releasePooledNow()
+        player.playWhenReady = false
+        player.pause()
+        pooledKey = "${video.file.absolutePath}|${video.fallbackClipStartMs}"
+        pooledPlayer = player
+        pooledVideoWidth = videoWidth
+        pooledVideoHeight = videoHeight
+
+        val releaseTask = Runnable { releasePooledNow() }
+        pendingReleaseRunnable = releaseTask
+        mainHandler.postDelayed(releaseTask, 35_000L)
+    }
+
+    fun releasePooledNow() {
+        cancelScheduledRelease()
+        pooledPlayer?.let {
+            runCatching { it.clearVideoSurface() }
+            runCatching { it.release() }
+        }
+        pooledPlayer = null
+        pooledKey = null
+        pooledVideoWidth = 0
+        pooledVideoHeight = 0
+    }
+
+    private fun cancelScheduledRelease() {
+        pendingReleaseRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingReleaseRunnable = null
+    }
+
+    private fun buildSilentLoopingPlayer(
+        context: Context,
+        video: PreparedMotionVideo,
+    ): ExoPlayer {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 1_200,
+                /* maxBufferMs = */ 8_000,
+                /* bufferForPlaybackMs = */ 100,
+                /* bufferForPlaybackAfterRebufferMs = */ 100,
+            )
+            .build()
+
+        val itemBuilder = MediaItem.Builder().setUri(Uri.fromFile(video.file))
+        if (video.fallbackClipStartMs > 250L) {
+            itemBuilder.setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(video.fallbackClipStartMs)
+                    .build()
+            )
+        }
+
+        return ExoPlayer.Builder(context.applicationContext)
+            .setLoadControl(loadControl)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                /* handleAudioFocus = */ false,
+            )
+            .build()
+            .apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
+                volume = 0f
+                repeatMode = Player.REPEAT_MODE_ONE
+                setMediaItem(itemBuilder.build())
+                prepare()
+            }
+    }
+}
+
+/**
+ * Prefetches & remuxes a motion cover MP4 on IO so it is ready in [preparedMotionMemoryCache]
+ * before the user even expands Now Playing.
+ */
+suspend fun prefetchMotionCoverMp4(context: Context, motionCover: MotionCoverInfo) {
+    if (preparedMotionMemoryCache[motionCover.videoUrl]?.file?.exists() == true) return
+    withContext(Dispatchers.IO) {
+        downloadAndNormalizeMotionMp4(context.applicationContext, motionCover)?.let { prepared ->
+            if (prepared.file.exists() && prepared.file.length() > 0L) {
+                preparedMotionMemoryCache[motionCover.videoUrl] = prepared
+            }
+        }
+    }
+}
+
 /**
  * Apple Music animated motion cover artwork (backed by TuneCloud's `/api/cover/album/:id/motion.mp4`).
- * - Downloads the short MP4 once into `cacheDir/motion_covers` and remuxes the video track into a
- *   clean zero-PTS standard MP4 (`MediaExtractor` + `MediaMuxer`) so Apple Music's HLS fMP4 `tfdt`
- *   lead-in gap (~10.04s) and fragment loop stalls are completely eliminated.
+ * - Remuxes Apple Music HLS fMP4 once into a clean zero-PTS standard MP4 (`MediaExtractor` + `MediaMuxer`)
+ *   so 10s `tfdt` lead-in stalls & fragment loop freezes are permanently eliminated.
+ * - Keeps the last [ExoPlayer] warm across Now Playing collapse/re-expand (`keepWarm = true`) so
+ *   re-opening renders frame 1 in ~16ms with zero 1–2s reload delay.
  * - Renders `TextureView` at full `alpha = 1f` (`isOpaque = true`) underneath a static cover veil
- *   that crossfades out once `onRenderedFirstFrame()` fires — prevents Android HWUI from suppressing
- *   `TextureView` compositing while eliminating any black flash.
- * - Includes a lightweight stall watchdog so looping never freezes on pause/resume or track change.
+ *   that quickly fades out once `onRenderedFirstFrame()` fires.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -76,6 +235,7 @@ fun AnimatedCoverArtwork(
     paused: Boolean,
     modifier: Modifier = Modifier,
     staticCoverModifier: Modifier = Modifier,
+    keepPlayerWarm: Boolean = false,
     shape: Shape = RoundedCornerShape(22.dp),
     sizePx: Int = 1000,
     fallback: ArtworkFallback = ArtworkFallback.SONG,
@@ -84,12 +244,11 @@ fun AnimatedCoverArtwork(
 
     val veilAlpha by animateFloatAsState(
         targetValue = if (enabled && motionCover != null && firstFrameReady) 0f else 1f,
-        animationSpec = tween(durationMillis = 280),
+        animationSpec = tween(durationMillis = 150),
         label = "motionVeilAlpha",
     )
 
     Box(modifier = modifier.clip(shape)) {
-        // Base static artwork (carries sharedElement cleanly and serves as fallback on error/disabled)
         CoverArtwork(
             coverArtId = coverArtId,
             coverArtUrl = coverArtUrl,
@@ -104,12 +263,12 @@ fun AnimatedCoverArtwork(
             MotionVideoOverlay(
                 motionCover = motionCover,
                 paused = paused,
+                keepPlayerWarm = keepPlayerWarm,
                 onFirstFrameRendered = { firstFrameReady = true },
                 onPlaybackReset = { firstFrameReady = false },
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Top veil fades away smoothly once TextureView renders frame 1; TextureView stays alpha = 1f!
             if (veilAlpha > 0.01f) {
                 CoverArtwork(
                     coverArtId = coverArtId,
@@ -127,16 +286,12 @@ fun AnimatedCoverArtwork(
     }
 }
 
-private data class PreparedMotionVideo(
-    val file: File,
-    val fallbackClipStartMs: Long,
-)
-
 @OptIn(UnstableApi::class)
 @Composable
 private fun MotionVideoOverlay(
     motionCover: MotionCoverInfo,
     paused: Boolean,
+    keepPlayerWarm: Boolean,
     onFirstFrameRendered: () -> Unit,
     onPlaybackReset: () -> Unit,
     modifier: Modifier = Modifier,
@@ -144,16 +299,25 @@ private fun MotionVideoOverlay(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    var preparedVideo by remember(motionCover.videoUrl) { mutableStateOf<PreparedMotionVideo?>(null) }
+    // Synchronously resolve already-prepared local MP4 from memory (0ms on Now Playing re-open!)
+    var preparedVideo by remember(motionCover.videoUrl) {
+        mutableStateOf(
+            preparedMotionMemoryCache[motionCover.videoUrl]?.takeIf {
+                it.file.exists() && it.file.length() > 1024L
+            }
+        )
+    }
     var failed by remember(motionCover.videoUrl) { mutableStateOf(false) }
 
     LaunchedEffect(motionCover.videoUrl, motionCover.authToken) {
+        if (preparedVideo != null) return@LaunchedEffect
         failed = false
         onPlaybackReset()
         val prepared = withContext(Dispatchers.IO) {
-            downloadAndNormalizeMotionMp4(context, motionCover)
+            downloadAndNormalizeMotionMp4(context.applicationContext, motionCover)
         }
         if (prepared != null && prepared.file.exists() && prepared.file.length() > 0L) {
+            preparedMotionMemoryCache[motionCover.videoUrl] = prepared
             preparedVideo = prepared
         } else {
             failed = true
@@ -165,56 +329,30 @@ private fun MotionVideoOverlay(
     val file = video.file
 
     var lifecycleResumed by remember { mutableStateOf(true) }
-    var videoWidth by remember(file.absolutePath) { mutableIntStateOf(0) }
-    var videoHeight by remember(file.absolutePath) { mutableIntStateOf(0) }
 
-    val exoPlayer = remember(file.absolutePath, video.fallbackClipStartMs) {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 1_200,
-                /* maxBufferMs = */ 8_000,
-                /* bufferForPlaybackMs = */ 150,
-                /* bufferForPlaybackAfterRebufferMs = */ 150,
-            )
-            .build()
-
-        val itemBuilder = MediaItem.Builder().setUri(Uri.fromFile(file))
-        if (video.fallbackClipStartMs > 250L) {
-            itemBuilder.setClippingConfiguration(
-                MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(video.fallbackClipStartMs)
-                    .build()
+    val borrowed = remember(file.absolutePath, video.fallbackClipStartMs) {
+        if (keepPlayerWarm) {
+            WarmMotionPlayerPool.borrowOrCreate(context, video)
+        } else {
+            WarmMotionPlayerPool.BorrowedPlayer(
+                player = buildStandalonePlayer(context, video),
+                wasWarm = false,
+                knownWidth = 0,
+                knownHeight = 0,
             )
         }
-
-        ExoPlayer.Builder(context)
-            .setLoadControl(loadControl)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                /* handleAudioFocus = */ false,
-            )
-            .build()
-            .apply {
-                // Pure video-only silent clock so AudioTrack sink can never stall video frames
-                trackSelectionParameters = trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                    .build()
-                volume = 0f
-                repeatMode = Player.REPEAT_MODE_ONE
-                setMediaItem(itemBuilder.build())
-                prepare()
-            }
     }
+    val exoPlayer = borrowed.player
+
+    var videoWidth by remember(file.absolutePath) { mutableIntStateOf(borrowed.knownWidth) }
+    var videoHeight by remember(file.absolutePath) { mutableIntStateOf(borrowed.knownHeight) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> lifecycleResumed = true
                 Lifecycle.Event.ON_PAUSE -> lifecycleResumed = false
+                Lifecycle.Event.ON_STOP -> WarmMotionPlayerPool.releasePooledNow()
                 else -> Unit
             }
         }
@@ -236,6 +374,7 @@ private fun MotionVideoOverlay(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                preparedMotionMemoryCache.remove(motionCover.videoUrl)
                 runCatching { file.delete() }
                 failed = true
                 onPlaybackReset()
@@ -244,8 +383,18 @@ private fun MotionVideoOverlay(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
-            exoPlayer.clearVideoSurface()
-            exoPlayer.release()
+            if (keepPlayerWarm && !failed) {
+                WarmMotionPlayerPool.returnOrRelease(
+                    video = video,
+                    player = exoPlayer,
+                    videoWidth = videoWidth,
+                    videoHeight = videoHeight,
+                    keepWarm = true,
+                )
+            } else {
+                exoPlayer.clearVideoSurface()
+                exoPlayer.release()
+            }
         }
     }
 
@@ -265,7 +414,7 @@ private fun MotionVideoOverlay(
         }
     }
 
-    // Lightweight stall watchdog: recovers automatically if HW decoder stalls across loop boundary or surface rebind
+    // Watchdog auto-recovery if HW decoder ever stalls on loop boundary
     LaunchedEffect(exoPlayer, shouldPlay) {
         if (!shouldPlay) return@LaunchedEffect
         var lastPos = -1L
@@ -328,10 +477,41 @@ private fun MotionVideoOverlay(
     )
 }
 
-/**
- * Downloads the Apple Music motion MP4 once and remuxes its video track into a clean zero-PTS
- * standard MP4 (`v2_<sha1>.mp4`) so `tfdt` 10s lead-in offsets and fMP4 loop stalls cannot happen.
- */
+@OptIn(UnstableApi::class)
+private fun buildStandalonePlayer(context: Context, video: PreparedMotionVideo): ExoPlayer {
+    val loadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(1_200, 8_000, 120, 120)
+        .build()
+    val itemBuilder = MediaItem.Builder().setUri(Uri.fromFile(video.file))
+    if (video.fallbackClipStartMs > 250L) {
+        itemBuilder.setClippingConfiguration(
+            MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionMs(video.fallbackClipStartMs)
+                .build()
+        )
+    }
+    return ExoPlayer.Builder(context.applicationContext)
+        .setLoadControl(loadControl)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .setUsage(C.USAGE_MEDIA)
+                .build(),
+            false,
+        )
+        .build()
+        .apply {
+            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+            volume = 0f
+            repeatMode = Player.REPEAT_MODE_ONE
+            setMediaItem(itemBuilder.build())
+            prepare()
+        }
+}
+
 private fun downloadAndNormalizeMotionMp4(
     context: Context,
     motionCover: MotionCoverInfo,
@@ -345,7 +525,6 @@ private fun downloadAndNormalizeMotionMp4(
         return PreparedMotionVideo(file = cleanTarget, fallbackClipStartMs = 0L)
     }
 
-    // Remove legacy un-remuxed cache file for the same URL if present
     runCatching { File(dir, "$key.mp4").takeIf { it.exists() }?.delete() }
 
     val rawTemp = File(dir, "$key.raw.tmp")
@@ -376,7 +555,6 @@ private fun downloadAndNormalizeMotionMp4(
             return null
         }
 
-        // Remux into a zero-based non-fragmented standard MP4 (takes ~15ms, fixes all 10s tfdt stalls)
         val remuxedOk = remuxToZeroBasedMp4(rawTemp, muxTemp) && muxTemp.length() > 1024L
         if (remuxedOk) {
             runCatching { rawTemp.delete() }
@@ -408,7 +586,6 @@ private fun downloadAndNormalizeMotionMp4(
 }
 
 private fun remuxToZeroBasedMp4(sourceFile: File, outputFile: File): Boolean {
-    // Pass 1: find the video track index and minimum PTS (handles B-frames cleanly in <2ms)
     var videoTrackIdx = -1
     var videoFormat: MediaFormat? = null
     var minPtsUs = Long.MAX_VALUE
@@ -444,7 +621,6 @@ private fun remuxToZeroBasedMp4(sourceFile: File, outputFile: File): Boolean {
 
     if (sampleCount < 2 || minPtsUs == Long.MAX_VALUE) return false
 
-    // Pass 2: copy every video sample into a standard non-fragmented MP4 with 0-based timestamps
     val readExtractor = MediaExtractor()
     var muxer: MediaMuxer? = null
     var muxerStarted = false

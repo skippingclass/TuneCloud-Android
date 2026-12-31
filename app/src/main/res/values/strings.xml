@@ -127,6 +127,7 @@
     <string name="sleep_timer_title">Sleep timer</string>
     <string name="sleep_timer_remaining">Stops in %1$s</string>
     <string name="sleep_timer_minutes">%1$d minutes</string>
+    <string name="sleep_timer_start">Set for %1$d min</string>
     <string name="sleep_timer_disable">Turn off timer</string>
     <string name="lyrics_title">Lyrics</string>
     <string name="lyrics_expand">Expand lyrics</string>
@@ -149,7 +150,7 @@
     <string name="feedback_added_to_queue">Added to queue: %1$s</string>
     <string name="feedback_playing_next">Playing next: %1$s</string>
     <string name="feedback_added_tracks_to_queue">Added %1$s tracks to queue</string>
-    <string name="swipe_to_queue_label">Queue</string>
+    <string name="swipe_to_queue_label">Play next</string>
     <string name="playlist_menu_title">Playlist options</string>
     <string name="playlist_add_all_to_queue">Add all to queue</string>
     <string name="playlist_delete_confirm_title">Delete playlist?</string>

@@ -476,7 +476,7 @@ fun ArtistDetailScreen(
                     },
                     onMoreClick = { activeSongMenu = song },
                     onToggleStar = { viewModel.toggleSongStar(song) },
-                    onSwipeToQueue = { viewModel.playerController.addToQueue(song) },
+                    onSwipeToQueue = { viewModel.playerController.playNext(song) },
                     modifier = Modifier.padding(horizontal = 10.dp),
                 )
             }
@@ -964,7 +964,7 @@ fun PlaylistDetailScreen(
                 },
                 onMoreClick = { activeSongMenu = index to song },
                 onToggleStar = { viewModel.toggleSongStar(song) },
-                onSwipeToQueue = { viewModel.playerController.addToQueue(song) },
+                onSwipeToQueue = { viewModel.playerController.playNext(song) },
                 modifier = Modifier.padding(horizontal = 14.dp),
             )
         }

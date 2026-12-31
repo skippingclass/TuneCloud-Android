@@ -708,30 +708,18 @@ private fun SongRowContent(
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                if (song.audioQuality.isLossless) {
-                    Text(
-                        text = song.audioQuality.suffix.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                    )
-                }
-                Text(
-                    text = buildString {
-                        append(song.artist)
-                        if (showCover && song.album.isNotBlank()) {
-                            append(" · ${song.album}")
-                        }
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = buildString {
+                    append(song.artist)
+                    if (showCover && song.album.isNotBlank()) {
+                        append(" · ${song.album}")
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         Spacer(Modifier.width(8.dp))
@@ -741,10 +729,45 @@ private fun SongRowContent(
                 contentDescription = tr(R.string.common_favorite),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier
-                    .padding(end = 8.dp)
+                    .padding(end = 6.dp)
                     .size(15.dp)
                     .clickable(onClick = onToggleStar),
             )
+        }
+        val formatLabel = song.audioQuality.suffix.uppercase().takeIf { it.isNotBlank() }
+        if (formatLabel != null) {
+            val lossless = song.audioQuality.isLossless
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = if (lossless) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.55f)
+                },
+                border = BorderStroke(
+                    width = 0.6.dp,
+                    color = if (lossless) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.34f)
+                    } else {
+                        LocalHairlineBorder.current
+                    },
+                ),
+                modifier = Modifier.padding(end = 7.dp),
+            ) {
+                Text(
+                    text = formatLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = if (lossless) FontWeight.Bold else FontWeight.Medium,
+                    ),
+                    color = if (lossless) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f)
+                    },
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
         }
         Text(
             text = formatDurationSec(song.durationSec),

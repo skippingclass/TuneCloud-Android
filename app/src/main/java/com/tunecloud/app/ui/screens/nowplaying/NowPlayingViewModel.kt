@@ -1,5 +1,6 @@
 package com.tunecloud.app.ui.screens.nowplaying
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.tunecloud.app.domain.model.ArtistRef
@@ -10,7 +11,9 @@ import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.player.PlayerController
+import com.tunecloud.app.ui.components.prefetchMotionCoverMp4
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +41,7 @@ data class MotionCoverUiState(
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class NowPlayingViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     val playerController: PlayerController,
     private val authRepository: AuthRepository,
     private val libraryRepository: LibraryRepository,
@@ -81,6 +85,9 @@ class NowPlayingViewModel @Inject constructor(
                         _motionCoverState.value = MotionCoverUiState()
                     } else {
                         val info = libraryRepository.getAlbumMotionCover(albumId)
+                        if (info != null) {
+                            launch { prefetchMotionCoverMp4(appContext, info) }
+                        }
                         if (playerController.state.value.currentSong?.albumId == albumId) {
                             _motionCoverState.value = MotionCoverUiState(albumId = albumId, info = info)
                         }
