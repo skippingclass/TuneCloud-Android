@@ -6,10 +6,14 @@ import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.ForwardingTimeline
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.session.CommandButton
@@ -22,7 +26,15 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.tunecloud.app.MainActivity
 import com.tunecloud.app.R
+import com.tunecloud.app.domain.repository.AuthRepository
+import com.tunecloud.app.domain.repository.SettingsRepository
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @OptIn(UnstableApi::class)
@@ -32,7 +44,15 @@ class TuneCloudPlaybackService : MediaSessionService() {
     @Inject
     lateinit var audioCacheManager: AudioCacheManager
 
+    @Inject
+    lateinit var authRepository: AuthRepository
+
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
+    private var exoPlayer: ExoPlayer? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -56,12 +76,15 @@ class TuneCloudPlaybackService : MediaSessionService() {
             .setConstantBitrateSeekingAlwaysEnabled(true)
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(/* minimumLoadableRetryCount = */ 6))
-        val player = ExoPlayer.Builder(this)
+        val rawPlayer = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        exoPlayer = rawPlayer
+
+        val player = TuneCloudForwardingPlayer(rawPlayer)
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -123,7 +146,7 @@ class TuneCloudPlaybackService : MediaSessionService() {
         mediaSession = session
         updateNotificationButtons(session)
 
-        player.addListener(object : Player.Listener {
+        rawPlayer.addListener(object : Player.Listener {
             override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                 mediaSession?.let(::updateNotificationButtons)
             }
@@ -131,7 +154,338 @@ class TuneCloudPlaybackService : MediaSessionService() {
             override fun onRepeatModeChanged(repeatMode: Int) {
                 mediaSession?.let(::updateNotificationButtons)
             }
+
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                player.onMediaItemTransitioned(mediaItem, reason)
+            }
         })
+    }
+
+    /**
+     * Ensures MediaSession and Android SystemUI ALWAYS receive accurate duration, seekable state,
+     * and full transport controls (including the wavy seekbar and skip arrows) even when streaming
+     * live-transcoded ffmpeg pipes (Opus/AAC/MP3 with Accept-Ranges: none and C.TIME_UNSET duration),
+     * and handles server-side `timeOffset` seeking transparently for both in-app and lockscreen scrubbing.
+     */
+    private inner class TuneCloudForwardingPlayer(
+        private val delegate: ExoPlayer,
+    ) : ForwardingPlayer(delegate) {
+
+        private var pendingSeekJob: Job? = null
+        private var offsetItemIndex: Int = -1
+        private var offsetSongId: String? = null
+        private var pendingOffsetMs: Long? = null
+
+        private fun currentKnownDurationMs(): Long {
+            val raw = super.getDuration()
+            if (raw != C.TIME_UNSET && raw > 0L) return raw
+            val metaDur = currentMediaItem?.mediaMetadata?.durationMs
+            return if (metaDur != null && metaDur > 0L) metaDur else C.TIME_UNSET
+        }
+
+        private fun activeOffsetMs(): Long {
+            pendingOffsetMs?.let { return it }
+            return SongMediaMapper.timeOffsetMs(currentMediaItem)
+        }
+
+        override fun getDuration(): Long = currentKnownDurationMs()
+
+        override fun getCurrentPosition(): Long {
+            val offset = activeOffsetMs()
+            val raw = if (pendingOffsetMs != null) 0L else super.getCurrentPosition().coerceAtLeast(0L)
+            val combined = offset + raw
+            val dur = currentKnownDurationMs()
+            return if (dur != C.TIME_UNSET && dur > 0L) combined.coerceAtMost(dur) else combined
+        }
+
+        override fun getContentPosition(): Long = getCurrentPosition()
+
+        override fun isCurrentMediaItemDynamic(): Boolean = false
+
+        override fun isCurrentMediaItemLive(): Boolean = false
+
+        override fun isCurrentMediaItemSeekable(): Boolean {
+            if (super.isCurrentMediaItemSeekable()) return true
+            val dur = currentKnownDurationMs()
+            return currentMediaItem != null && dur != C.TIME_UNSET && dur > 0L
+        }
+
+        override fun getCurrentTimeline(): Timeline {
+            val base = super.getCurrentTimeline()
+            if (base.isEmpty) return base
+            return object : ForwardingTimeline(base) {
+                override fun getWindow(
+                    windowIndex: Int,
+                    window: Window,
+                    defaultPositionProjectionUs: Long,
+                ): Window {
+                    super.getWindow(windowIndex, window, defaultPositionProjectionUs)
+                    val metaDurMs = window.mediaItem.mediaMetadata.durationMs
+                    if ((window.durationUs == C.TIME_UNSET || window.durationUs <= 0L) &&
+                        metaDurMs != null && metaDurMs > 0L
+                    ) {
+                        window.durationUs = metaDurMs * 1000L
+                    }
+                    // Live-transcoded chunked HTTP streams must never be treated as infinite live radio
+                    window.isDynamic = false
+                    window.liveConfiguration = null
+                    if (window.durationUs != C.TIME_UNSET && window.durationUs > 0L) {
+                        window.isSeekable = true
+                    }
+                    return window
+                }
+            }
+        }
+
+        private val listenerWrappers = mutableMapOf<Player.Listener, Player.Listener>()
+
+        override fun addListener(listener: Player.Listener) {
+            val wrapped = object : Player.Listener {
+                override fun onEvents(player: Player, events: Player.Events) {
+                    listener.onEvents(this@TuneCloudForwardingPlayer, events)
+                }
+
+                override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                    listener.onTimelineChanged(getCurrentTimeline(), reason)
+                }
+
+                override fun onAvailableCommandsChanged(availableCommands: Player.Commands) {
+                    listener.onAvailableCommandsChanged(getAvailableCommands())
+                }
+
+                override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    listener.onMediaItemTransition(mediaItem, reason)
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    listener.onPlaybackStateChanged(playbackState)
+                }
+
+                override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                    listener.onPlayWhenReadyChanged(playWhenReady, reason)
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    listener.onIsPlayingChanged(isPlaying)
+                }
+
+                override fun onRepeatModeChanged(repeatMode: Int) {
+                    listener.onRepeatModeChanged(repeatMode)
+                }
+
+                override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                    listener.onShuffleModeEnabledChanged(shuffleModeEnabled)
+                }
+
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    listener.onPositionDiscontinuity(oldPosition, newPosition, reason)
+                }
+
+                override fun onPlaybackParametersChanged(playbackParameters: androidx.media3.common.PlaybackParameters) {
+                    listener.onPlaybackParametersChanged(playbackParameters)
+                }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    listener.onPlayerError(error)
+                }
+
+                override fun onPlayerErrorChanged(error: androidx.media3.common.PlaybackException?) {
+                    listener.onPlayerErrorChanged(error)
+                }
+
+                override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
+                    listener.onMediaMetadataChanged(mediaMetadata)
+                }
+
+                override fun onIsLoadingChanged(isLoading: Boolean) {
+                    listener.onIsLoadingChanged(isLoading)
+                }
+            }
+            listenerWrappers[listener] = wrapped
+            delegate.addListener(wrapped)
+        }
+
+        override fun removeListener(listener: Player.Listener) {
+            val wrapped = listenerWrappers.remove(listener)
+            if (wrapped != null) {
+                delegate.removeListener(wrapped)
+            } else {
+                super.removeListener(listener)
+            }
+        }
+
+        override fun getAvailableCommands(): Player.Commands {
+            val base = super.getAvailableCommands()
+            if (mediaItemCount <= 0) return base
+            val builder = base.buildUpon()
+            val dur = currentKnownDurationMs()
+            if (dur != C.TIME_UNSET && dur > 0L) {
+                builder.add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+            }
+            // Keep symmetrical skip controls visible on Pixel lockscreen/notification
+            builder.add(Player.COMMAND_SEEK_TO_PREVIOUS)
+            builder.add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+            builder.add(Player.COMMAND_SEEK_TO_NEXT)
+            builder.add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+            return builder.build()
+        }
+
+        override fun isCommandAvailable(command: Int): Boolean =
+            availableCommands.contains(command)
+
+        override fun seekTo(positionMs: Long) {
+            val dur = currentKnownDurationMs()
+            val clamped = if (dur != C.TIME_UNSET && dur > 0L) {
+                positionMs.coerceIn(0L, dur)
+            } else {
+                positionMs.coerceAtLeast(0L)
+            }
+            if (super.isCurrentMediaItemSeekable() && activeOffsetMs() == 0L) {
+                super.seekTo(clamped)
+                return
+            }
+            performServerTimeOffsetSeek(clamped)
+        }
+
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+            val isSameItem = mediaItemIndex == currentMediaItemIndex
+            if (!isSameItem) {
+                clearPendingServerSeek()
+                super.seekTo(mediaItemIndex, positionMs)
+                return
+            }
+            if (super.isCurrentMediaItemSeekable() && activeOffsetMs() == 0L) {
+                super.seekTo(mediaItemIndex, positionMs)
+                return
+            }
+            performServerTimeOffsetSeek(positionMs.coerceAtLeast(0L))
+        }
+
+        override fun seekToPrevious() {
+            if (getCurrentPosition() > 3_000L || !super.hasPreviousMediaItem()) {
+                seekTo(0L)
+            } else {
+                clearPendingServerSeek()
+                super.seekToPreviousMediaItem()
+            }
+        }
+
+        override fun seekToPreviousMediaItem() {
+            if (super.hasPreviousMediaItem()) {
+                clearPendingServerSeek()
+                super.seekToPreviousMediaItem()
+            } else {
+                seekTo(0L)
+            }
+        }
+
+        override fun seekToNext() {
+            if (super.hasNextMediaItem()) {
+                clearPendingServerSeek()
+                super.seekToNextMediaItem()
+            } else {
+                seekTo(0L)
+            }
+        }
+
+        override fun seekToNextMediaItem() {
+            if (super.hasNextMediaItem()) {
+                clearPendingServerSeek()
+                super.seekToNextMediaItem()
+            }
+        }
+
+        fun onMediaItemTransitioned(mediaItem: MediaItem?, reason: Int) {
+            val songId = mediaItem?.mediaId ?: return
+            val isRepeat = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            val itemOffset = SongMediaMapper.timeOffsetMs(mediaItem)
+            if (isRepeat && itemOffset > 0L) {
+                performServerTimeOffsetSeek(0L)
+                return
+            }
+            val staleIndex = offsetItemIndex
+            val staleSongId = offsetSongId
+            if (staleSongId != null && staleSongId != songId && staleIndex >= 0) {
+                offsetItemIndex = -1
+                offsetSongId = null
+                restoreZeroOffsetItem(staleIndex, staleSongId)
+            }
+        }
+
+        private fun clearPendingServerSeek() {
+            pendingSeekJob?.cancel()
+            pendingSeekJob = null
+            pendingOffsetMs = null
+        }
+
+        private fun performServerTimeOffsetSeek(targetMs: Long) {
+            val idx = delegate.currentMediaItemIndex
+            if (idx !in 0 until delegate.mediaItemCount) return
+            val currentItem = delegate.getMediaItemAt(idx)
+            val song = SongMediaMapper.fromMediaItem(currentItem)
+            val wasQueued = SongMediaMapper.isUserQueued(currentItem)
+            val wasPlaying = delegate.isPlaying || delegate.playWhenReady
+            val offsetSec = (targetMs / 1000L).toInt().coerceAtLeast(0)
+            val offsetMs = offsetSec * 1000L
+
+            pendingSeekJob?.cancel()
+            pendingOffsetMs = offsetMs
+            offsetItemIndex = if (offsetSec > 0) idx else -1
+            offsetSongId = if (offsetSec > 0) song.id else null
+
+            pendingSeekJob = serviceScope.launch {
+                try {
+                    val quality = settingsRepository.getSettings().streamQuality
+                    val streamUrl = authRepository.buildStreamUrl(song.id, quality, offsetSec) ?: return@launch
+                    val coverUrl = authRepository.buildCoverArtUrl(song.coverArtId, size = 800)
+                    val replacement = SongMediaMapper.toMediaItem(
+                        song = song,
+                        streamUrl = streamUrl,
+                        coverArtUrl = coverUrl,
+                        quality = quality,
+                        timeOffsetSec = offsetSec,
+                        userQueued = wasQueued,
+                    )
+                    if (idx !in 0 until delegate.mediaItemCount) return@launch
+                    if (delegate.getMediaItemAt(idx).mediaId != song.id) return@launch
+                    delegate.replaceMediaItem(idx, replacement)
+                    delegate.seekTo(idx, 0L)
+                    delegate.prepare()
+                    if (wasPlaying) delegate.play()
+                } finally {
+                    pendingOffsetMs = null
+                }
+            }
+        }
+
+        private fun restoreZeroOffsetItem(index: Int, expectedSongId: String) {
+            serviceScope.launch {
+                if (index !in 0 until delegate.mediaItemCount) return@launch
+                val staleItem = delegate.getMediaItemAt(index)
+                if (staleItem.mediaId != expectedSongId) return@launch
+                if (SongMediaMapper.timeOffsetMs(staleItem) == 0L) return@launch
+                val song = SongMediaMapper.fromMediaItem(staleItem)
+                val wasQueued = SongMediaMapper.isUserQueued(staleItem)
+                val quality = settingsRepository.getSettings().streamQuality
+                val streamUrl = authRepository.buildStreamUrl(song.id, quality, 0) ?: return@launch
+                val coverUrl = authRepository.buildCoverArtUrl(song.coverArtId, size = 800)
+                val zeroItem = SongMediaMapper.toMediaItem(
+                    song = song,
+                    streamUrl = streamUrl,
+                    coverArtUrl = coverUrl,
+                    quality = quality,
+                    timeOffsetSec = 0,
+                    userQueued = wasQueued,
+                )
+                if (index in 0 until delegate.mediaItemCount && delegate.getMediaItemAt(index).mediaId == expectedSongId) {
+                    delegate.replaceMediaItem(index, zeroItem)
+                }
+            }
+        }
     }
 
     private fun updateNotificationButtons(session: MediaSession) {
@@ -170,24 +524,30 @@ class TuneCloudPlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Stop playback and dismiss the notification when the user explicitly swipes the app away from Recents.
-        // Normal background playback (minimizing / screen off) does not trigger onTaskRemoved.
-        mediaSession?.player?.let { player ->
-            player.playWhenReady = false
-            player.pause()
-            player.stop()
+        // Stop playback, tear down the session cleanly, and remove the notification when swiped away from Recents.
+        // Minimizing the app or turning off the screen does NOT invoke onTaskRemoved, so background playback stays intact.
+        serviceScope.cancel()
+        exoPlayer?.run {
+            playWhenReady = false
+            pause()
+            stop()
+            clearMediaItems()
+            release()
         }
+        exoPlayer = null
+        mediaSession?.release()
+        mediaSession = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        serviceScope.cancel()
+        mediaSession?.release()
         mediaSession = null
+        exoPlayer?.release()
+        exoPlayer = null
         super.onDestroy()
     }
 

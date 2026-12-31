@@ -30,6 +30,7 @@ object SongMediaMapper {
     private const val EXTRA_ARTISTS_IDS = "tc_artists_ids"
     private const val EXTRA_ARTISTS_NAMES = "tc_artists_names"
     private const val EXTRA_USER_QUEUED = "tc_user_queued"
+    private const val EXTRA_TIME_OFFSET_MS = "tc_time_offset_ms"
 
     fun toMediaItem(
         song: Song,
@@ -63,6 +64,9 @@ object SongMediaMapper {
             if (userQueued) {
                 putBoolean(EXTRA_USER_QUEUED, true)
             }
+            if (timeOffsetSec > 0) {
+                putLong(EXTRA_TIME_OFFSET_MS, timeOffsetSec * 1000L)
+            }
         }
 
         val metadata = MediaMetadata.Builder()
@@ -71,6 +75,7 @@ object SongMediaMapper {
             .setAlbumTitle(song.album)
             .setTrackNumber(song.trackNumber)
             .setDiscNumber(song.discNumber)
+            .setDurationMs(song.durationMs.takeIf { it > 0L })
             .setArtworkUri(coverArtUrl?.let(Uri::parse))
             .setExtras(extras)
             .build()
@@ -85,6 +90,9 @@ object SongMediaMapper {
 
     fun isUserQueued(item: MediaItem): Boolean =
         item.mediaMetadata.extras?.getBoolean(EXTRA_USER_QUEUED, false) == true
+
+    fun timeOffsetMs(item: MediaItem?): Long =
+        item?.mediaMetadata?.extras?.getLong(EXTRA_TIME_OFFSET_MS, 0L)?.coerceAtLeast(0L) ?: 0L
 
     fun fromMediaItem(item: MediaItem): Song {
         val meta = item.mediaMetadata
