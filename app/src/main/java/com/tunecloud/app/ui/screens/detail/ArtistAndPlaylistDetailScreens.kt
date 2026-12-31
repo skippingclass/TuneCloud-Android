@@ -27,19 +27,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Whatshot
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,9 +77,12 @@ import com.tunecloud.app.ui.components.ArtworkFallback
 import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.HeartBurstButton
+import com.tunecloud.app.ui.components.PlaylistActionsBottomSheet
 import com.tunecloud.app.ui.components.SectionHeaderRow
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
+import com.tunecloud.app.ui.components.TuneCloudConfirmSheet
+import com.tunecloud.app.ui.components.TuneCloudTextInputSheet
 import com.tunecloud.app.ui.components.expressiveClickable
 import com.tunecloud.app.ui.components.formatDurationSec
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
@@ -476,6 +476,7 @@ fun ArtistDetailScreen(
                     },
                     onMoreClick = { activeSongMenu = song },
                     onToggleStar = { viewModel.toggleSongStar(song) },
+                    onSwipeToQueue = { viewModel.playerController.addToQueue(song) },
                     modifier = Modifier.padding(horizontal = 10.dp),
                 )
             }
@@ -677,6 +678,7 @@ fun ArtistDetailScreen(
             onDismiss = { songForPlaylist = null },
             onSelectPlaylist = { pl -> viewModel.addSongToPlaylist(pl.id, song.id) },
             onCreatePlaylist = { name -> viewModel.createPlaylistWithSong(name, song.id) },
+            coverUrlProvider = { viewModel.coverUrl(it, 200) },
         )
     }
 }
@@ -686,6 +688,7 @@ fun ArtistDetailScreen(
 data class PlaylistDetailUiState(
     val isLoading: Boolean = true,
     val playlist: Playlist? = null,
+    val allPlaylists: List<Playlist> = emptyList(),
     val error: String? = null,
 )
 
@@ -708,6 +711,9 @@ class PlaylistDetailViewModel @Inject constructor(
                 onSuccess = { pl -> _uiState.update { it.copy(playlist = pl, isLoading = false) } },
                 onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
             )
+            libraryRepository.getPlaylists().onSuccess { pls ->
+                _uiState.update { it.copy(allPlaylists = pls) }
+            }
         }
     }
 
@@ -721,11 +727,36 @@ class PlaylistDetailViewModel @Inject constructor(
         }
     }
 
+    fun deletePlaylist(onDeleted: () -> Unit) {
+        val pl = _uiState.value.playlist ?: return
+        viewModelScope.launch {
+            libraryRepository.deletePlaylist(pl.id).onSuccess {
+                onDeleted()
+            }
+        }
+    }
+
     fun removeTrackAt(index: Int) {
         val pl = _uiState.value.playlist ?: return
         viewModelScope.launch {
             libraryRepository.removeSongFromPlaylist(pl.id, index).onSuccess {
                 load(pl.id)
+            }
+        }
+    }
+
+    fun addSongToPlaylist(playlistId: String, songId: String) {
+        viewModelScope.launch {
+            libraryRepository.addSongsToPlaylist(playlistId, listOf(songId))
+        }
+    }
+
+    fun createPlaylistWithSong(name: String, songId: String) {
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(name, listOf(songId)).onSuccess {
+                libraryRepository.getPlaylists().onSuccess { pls ->
+                    _uiState.update { it.copy(allPlaylists = pls) }
+                }
             }
         }
     }
@@ -758,8 +789,11 @@ fun PlaylistDetailScreen(
     LaunchedEffect(playlistId) { viewModel.load(playlistId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playback by viewModel.playerController.state.collectAsStateWithLifecycle()
-    var activeSongMenu by remember { mutableStateOf<Song?>(null) }
+    var activeSongMenu by remember { mutableStateOf<Pair<Int, Song>?>(null) }
+    var songForPlaylist by remember { mutableStateOf<Song?>(null) }
+    var showPlaylistMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     if (state.isLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -776,128 +810,182 @@ fun PlaylistDetailScreen(
         return
     }
 
+    val heroCoverId = playlist.coverArtId ?: playlist.songs.firstOrNull()?.coverArtId
+    val artColors = rememberDynamicPlayerColors(
+        coverArtId = heroCoverId,
+        coverArtUrl = viewModel.coverUrl(heroCoverId, 300),
+    )
+    val playlistSource = PlaybackSource(PlaybackSourceType.PLAYLIST, playlist.name, playlist.id)
+
     LazyColumn(
         contentPadding = PaddingValues(
-            bottom = bottomContentPadding.calculateBottomPadding() + 24.dp,
+            bottom = bottomContentPadding.calculateBottomPadding() + 28.dp,
         ),
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "pl_header") {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
-                    }
-                    IconButton(onClick = { showRenameDialog = true }) {
-                        Icon(Icons.Rounded.Edit, contentDescription = tr(R.string.playlist_rename))
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
-                ) {
-                    CoverArtwork(
-                        coverArtId = playlist.coverArtId ?: playlist.songs.firstOrNull()?.coverArtId,
-                        coverArtUrl = viewModel.coverUrl(
-                            playlist.coverArtId ?: playlist.songs.firstOrNull()?.coverArtId,
-                            600,
-                        ),
-                        contentDescription = playlist.name,
-                        shape = RoundedCornerShape(24.dp),
-                        modifier = Modifier.size(180.dp),
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                artColors.orbPrimary.copy(alpha = 0.30f),
+                                artColors.backgroundTop.copy(alpha = 0.50f),
+                                MaterialTheme.colorScheme.background,
+                            )
+                        )
                     )
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(playlist.name, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-                Text(
-                    text = "${tr(R.string.common_tracks_count, playlist.songs.size)} · ${formatDurationSec(playlist.durationSec)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(
+                    .padding(bottom = 18.dp),
+            ) {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    val playlistSource = PlaybackSource(PlaybackSourceType.PLAYLIST, playlist.name, playlist.id)
-                    Button(
-                        onClick = { viewModel.playerController.playSongs(playlist.songs, 0, source = playlistSource) },
-                        enabled = playlist.songs.isNotEmpty(),
-                        shape = RoundedCornerShape(16.dp),
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(tr(R.string.common_play))
-                    }
-                    Surface(
-                        onClick = { viewModel.playerController.playSongs(playlist.songs, 0, shuffle = true, source = playlistSource) },
-                        enabled = playlist.songs.isNotEmpty(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(0.8.dp, LocalHairlineBorder.current),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(46.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                        Surface(
+                            onClick = onBack,
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.28f),
+                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                            modifier = Modifier.size(40.dp),
                         ) {
-                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr(R.string.common_back))
+                            }
+                        }
+                        Surface(
+                            onClick = { showPlaylistMenu = true },
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.28f),
+                            border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Rounded.MoreVert, contentDescription = tr(R.string.playlist_menu_title))
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+                    ) {
+                        CoverArtwork(
+                            coverArtId = heroCoverId,
+                            coverArtUrl = viewModel.coverUrl(heroCoverId, 600),
+                            contentDescription = playlist.name,
+                            shape = RoundedCornerShape(24.dp),
+                            sizePx = 600,
+                            modifier = Modifier.size(204.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.headlineMedium,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "${tr(R.string.common_tracks_count, playlist.songs.size)} · ${formatDurationSec(playlist.durationSec)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = { viewModel.playerController.playSongs(playlist.songs, 0, source = playlistSource) },
+                            enabled = playlist.songs.isNotEmpty(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = artColors.accent,
+                                contentColor = artColors.onAccent,
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
-                            Text(tr(R.string.common_shuffle), style = MaterialTheme.typography.labelLarge)
+                            Text(tr(R.string.common_play), style = MaterialTheme.typography.labelLarge)
+                        }
+                        Surface(
+                            onClick = { viewModel.playerController.playSongs(playlist.songs, 0, shuffle = true, source = playlistSource) },
+                            enabled = playlist.songs.isNotEmpty(),
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(0.8.dp, artColors.hairlineBorder),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr(R.string.common_shuffle), style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
         }
 
         itemsIndexed(playlist.songs, key = { idx, s -> "${s.id}_$idx" }) { index, song ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp),
-            ) {
-                SongListRow(
-                    song = song,
-                    coverUrl = viewModel.coverUrl(song.coverArtId, 200),
-                    isCurrent = playback.currentSong?.id == song.id,
-                    isPlaying = playback.isPlaying,
-                    showDivider = index < playlist.songs.lastIndex,
-                    onClick = {
-                        viewModel.playerController.playSongs(
-                            playlist.songs,
-                            index,
-                            source = PlaybackSource(PlaybackSourceType.PLAYLIST, playlist.name, playlist.id),
-                        )
-                    },
-                    onMoreClick = { activeSongMenu = song },
-                    onToggleStar = { viewModel.toggleSongStar(song) },
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { viewModel.removeTrackAt(index) }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Delete,
-                        contentDescription = tr(R.string.playlist_remove_song),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            SongListRow(
+                song = song,
+                coverUrl = viewModel.coverUrl(song.coverArtId, 200),
+                isCurrent = playback.currentSong?.id == song.id,
+                isPlaying = playback.isPlaying,
+                showDivider = index < playlist.songs.lastIndex,
+                onClick = {
+                    viewModel.playerController.playSongs(
+                        playlist.songs,
+                        index,
+                        source = playlistSource,
                     )
-                }
-            }
+                },
+                onMoreClick = { activeSongMenu = index to song },
+                onToggleStar = { viewModel.toggleSongStar(song) },
+                onSwipeToQueue = { viewModel.playerController.addToQueue(song) },
+                modifier = Modifier.padding(horizontal = 14.dp),
+            )
         }
     }
 
-    activeSongMenu?.let { song ->
+    if (showPlaylistMenu) {
+        PlaylistActionsBottomSheet(
+            playlist = playlist,
+            coverUrl = viewModel.coverUrl(heroCoverId, 300),
+            onDismiss = { showPlaylistMenu = false },
+            onPlay = { viewModel.playerController.playSongs(playlist.songs, 0, source = playlistSource) },
+            onShuffle = { viewModel.playerController.playSongs(playlist.songs, 0, shuffle = true, source = playlistSource) },
+            onAddAllToQueue = if (playlist.songs.isNotEmpty()) {
+                { viewModel.playerController.addSongsToQueue(playlist.songs) }
+            } else null,
+            onRename = { showRenameDialog = true },
+            onDelete = { showDeleteConfirm = true },
+        )
+    }
+
+    activeSongMenu?.let { (index, song) ->
         SongActionsBottomSheet(
             song = song,
             coverUrl = viewModel.coverUrl(song.coverArtId, 240),
@@ -905,38 +993,42 @@ fun PlaylistDetailScreen(
             onPlayNext = { viewModel.playerController.playNext(song) },
             onAddToQueue = { viewModel.playerController.addToQueue(song) },
             onToggleStar = { viewModel.toggleSongStar(song) },
-            onAddToPlaylist = {},
+            onAddToPlaylist = { songForPlaylist = song },
             onOpenAlbum = song.albumId?.let { id -> { onOpenAlbum(id) } },
             onOpenArtist = song.artistId?.let { id -> { onOpenArtist(id) } },
+            onRemoveFromPlaylist = { viewModel.removeTrackAt(index) },
+        )
+    }
+
+    songForPlaylist?.let { song ->
+        AddToPlaylistDialog(
+            playlists = state.allPlaylists,
+            onDismiss = { songForPlaylist = null },
+            onSelectPlaylist = { pl -> viewModel.addSongToPlaylist(pl.id, song.id) },
+            onCreatePlaylist = { name -> viewModel.createPlaylistWithSong(name, song.id) },
+            coverUrlProvider = { viewModel.coverUrl(it, 200) },
         )
     }
 
     if (showRenameDialog) {
-        var name by remember(playlist.name) { mutableStateOf(playlist.name) }
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            title = { Text(tr(R.string.playlist_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.rename(name)
-                        showRenameDialog = false
-                    },
-                    enabled = name.isNotBlank(),
-                ) { Text(tr(R.string.common_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text(tr(R.string.common_cancel)) }
-            },
+        TuneCloudTextInputSheet(
+            title = tr(R.string.playlist_rename_title),
+            label = tr(R.string.library_playlist_name),
+            initialValue = playlist.name,
+            confirmLabel = tr(R.string.common_save),
+            icon = Icons.Rounded.Edit,
+            onConfirm = { viewModel.rename(it) },
+            onDismiss = { showRenameDialog = false },
+        )
+    }
+
+    if (showDeleteConfirm) {
+        TuneCloudConfirmSheet(
+            title = tr(R.string.playlist_delete_confirm_title),
+            body = tr(R.string.playlist_delete_confirm_body, playlist.name),
+            confirmLabel = tr(R.string.common_delete),
+            onConfirm = { viewModel.deletePlaylist(onBack) },
+            onDismiss = { showDeleteConfirm = false },
         )
     }
 }

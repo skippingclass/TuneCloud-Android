@@ -8,6 +8,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -19,6 +20,7 @@ import com.tunecloud.app.domain.model.UserSettings
 
 val LocalHairlineBorder = staticCompositionLocalOf { HairlineDark }
 val LocalDesignSettings = staticCompositionLocalOf { UserSettings() }
+val LocalNowPlayingExpanded = compositionLocalOf { false }
 
 @Composable
 fun TuneCloudTheme(

@@ -1,16 +1,24 @@
 package com.tunecloud.app.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,50 +26,50 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.Album
 import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.model.Artist
 import com.tunecloud.app.domain.model.AudioQuality
-import com.tunecloud.app.domain.model.Playlist
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.model.StreamQuality
 import com.tunecloud.app.domain.model.TrackRowStyle
 import com.tunecloud.app.ui.theme.LocalDesignSettings
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
+import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 fun formatDurationMs(ms: Long): String {
     val totalSec = (ms.coerceAtLeast(0L) / 1000L).toInt()
@@ -349,7 +357,7 @@ private fun ArtistRowInner(artist: Artist, coverUrl: String?) {
 }
 
 /**
- * Dual-style track row driven by Design Lab:
+ * Dual-style track row driven by Design Lab with Spotify-style swipe-right-to-queue gesture:
  * - CLEAN_SPOTIFY (Default): clean borderless TuneCloud / Spotify list row with razor-thin hairline divider.
  * - CARDS_NAMIDA: individual rounded tonal card with hairline border.
  */
@@ -366,56 +374,37 @@ fun SongListRow(
     showDivider: Boolean = true,
     trackNumberOverride: Int? = null,
     onToggleStar: (() -> Unit)? = null,
+    onSwipeToQueue: (() -> Unit)? = null,
 ) {
     val style = LocalDesignSettings.current.trackRowStyle
     val hairline = LocalHairlineBorder.current
 
-    if (style == TrackRowStyle.CARDS_NAMIDA) {
-        val containerColor = if (isCurrent) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainer
-        }
-        val borderColor = if (isCurrent) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
-        } else {
-            hairline
-        }
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(vertical = 3.dp)
-                .expressiveClickable(pressedScale = 0.985f, onClick = onClick),
-            color = containerColor,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(0.8.dp, borderColor),
-        ) {
-            SongRowContent(
-                song = song,
-                coverUrl = coverUrl,
-                isCurrent = isCurrent,
-                isPlaying = isPlaying,
-                showCover = showCover,
-                trackNumberOverride = trackNumberOverride,
-                onToggleStar = onToggleStar,
-                onMoreClick = onMoreClick,
-                horizontalPadding = 10.dp,
-            )
-        }
-    } else {
-        // Clean Spotify / TuneCloud borderless track row
-        val activeBg = if (isCurrent) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-        } else {
-            Color.Transparent
-        }
-        Column(modifier = modifier.fillMaxWidth()) {
-            Box(
+    SwipeRightToQueueWrapper(
+        songId = song.id,
+        enabled = onSwipeToQueue != null,
+        cornerRadius = if (style == TrackRowStyle.CARDS_NAMIDA) 16.dp else 12.dp,
+        onQueueTriggered = { onSwipeToQueue?.invoke() },
+        modifier = modifier,
+    ) {
+        if (style == TrackRowStyle.CARDS_NAMIDA) {
+            val containerColor = if (isCurrent) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
+            val borderColor = if (isCurrent) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+            } else {
+                hairline
+            }
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(activeBg)
-                    .clickable(onClick = onClick),
+                    .padding(vertical = 3.dp)
+                    .expressiveClickable(pressedScale = 0.985f, onClick = onClick),
+                color = containerColor,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(0.8.dp, borderColor),
             ) {
                 SongRowContent(
                     song = song,
@@ -426,19 +415,216 @@ fun SongListRow(
                     trackNumberOverride = trackNumberOverride,
                     onToggleStar = onToggleStar,
                     onMoreClick = onMoreClick,
-                    horizontalPadding = 8.dp,
+                    horizontalPadding = 10.dp,
                 )
             }
-            if (showDivider) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(
-                        start = if (showCover) 66.dp else 44.dp,
-                        end = 12.dp,
-                    ),
-                    thickness = 0.5.dp,
-                    color = hairline.copy(alpha = 0.50f),
-                )
+        } else {
+            // Clean Spotify / TuneCloud borderless track row
+            val activeBg = if (isCurrent) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+            } else {
+                MaterialTheme.colorScheme.background
             }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(activeBg)
+                        .clickable(onClick = onClick),
+                ) {
+                    SongRowContent(
+                        song = song,
+                        coverUrl = coverUrl,
+                        isCurrent = isCurrent,
+                        isPlaying = isPlaying,
+                        showCover = showCover,
+                        trackNumberOverride = trackNumberOverride,
+                        onToggleStar = onToggleStar,
+                        onMoreClick = onMoreClick,
+                        horizontalPadding = 8.dp,
+                    )
+                }
+                if (showDivider) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(
+                            start = if (showCover) 66.dp else 44.dp,
+                            end = 12.dp,
+                        ),
+                        thickness = 0.5.dp,
+                        color = hairline.copy(alpha = 0.50f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SwipeRightToQueueWrapper(
+    songId: String,
+    enabled: Boolean,
+    cornerRadius: androidx.compose.ui.unit.Dp,
+    onQueueTriggered: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        Box(modifier = modifier) { content() }
+        return
+    }
+
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val latestOnQueue by rememberUpdatedState(onQueueTriggered)
+
+    val thresholdPx = with(density) { 78.dp.toPx() }
+    val maxDragPx = with(density) { 116.dp.toPx() }
+    val offsetX = remember(songId) { Animatable(0f) }
+    var rawDrag by remember(songId) { mutableStateOf(0f) }
+    var crossedThreshold by remember(songId) { mutableStateOf(false) }
+
+    val progress = (offsetX.value / thresholdPx).coerceIn(0f, 1f)
+    val isArmed = offsetX.value >= thresholdPx
+
+    val backdropColor by animateColorAsState(
+        targetValue = if (isArmed) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "swipeQueueBg",
+    )
+    val contentTint by animateColorAsState(
+        targetValue = if (isArmed) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "swipeQueueTint",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (isArmed) 1.2f else 0.85f + 0.15f * progress,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium,
+        ),
+        label = "swipeQueueIconScale",
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(cornerRadius)),
+    ) {
+        // Revealed Spotify-style Queue Action Backdrop on the left
+        if (offsetX.value > 1f) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(backdropColor)
+                    .padding(start = 18.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.graphicsLayer { alpha = (progress * 1.4f).coerceIn(0f, 1f) },
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                        contentDescription = tr(R.string.swipe_to_queue_label),
+                        tint = contentTint,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
+                            },
+                    )
+                    if (offsetX.value > thresholdPx * 0.55f) {
+                        Text(
+                            text = tr(R.string.swipe_to_queue_label),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = contentTint,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Foreground sliding row
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .pointerInput(songId) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            rawDrag = 0f
+                            crossedThreshold = false
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            // Only intercept rightward swipes (ignore left swipes)
+                            val nextRaw = (rawDrag + dragAmount).coerceAtLeast(0f)
+                            if (nextRaw > 0f || rawDrag > 0f) {
+                                change.consume()
+                                rawDrag = nextRaw
+                                val damped = if (nextRaw <= thresholdPx) {
+                                    nextRaw
+                                } else {
+                                    (thresholdPx + (nextRaw - thresholdPx) * 0.35f).coerceAtMost(maxDragPx)
+                                }
+                                if (damped >= thresholdPx && !crossedThreshold) {
+                                    crossedThreshold = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                } else if (damped < thresholdPx && crossedThreshold) {
+                                    crossedThreshold = false
+                                }
+                                scope.launch { offsetX.snapTo(damped) }
+                            }
+                        },
+                        onDragEnd = {
+                            val trigger = offsetX.value >= thresholdPx
+                            rawDrag = 0f
+                            crossedThreshold = false
+                            if (trigger) {
+                                latestOnQueue()
+                            }
+                            scope.launch {
+                                offsetX.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            }
+                        },
+                        onDragCancel = {
+                            rawDrag = 0f
+                            crossedThreshold = false
+                            scope.launch {
+                                offsetX.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                },
+        ) {
+            content()
         }
     }
 }
@@ -577,185 +763,4 @@ private fun SongRowContent(
             )
         }
     }
-}
-
-@Composable
-fun SongActionsBottomSheet(
-    song: Song,
-    coverUrl: String?,
-    onDismiss: () -> Unit,
-    onPlayNext: () -> Unit,
-    onAddToQueue: () -> Unit,
-    onToggleStar: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onOpenAlbum: (() -> Unit)? = null,
-    onOpenArtist: (() -> Unit)? = null,
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Column(modifier = Modifier.padding(bottom = 26.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CoverArtwork(
-                    coverArtId = song.coverArtId,
-                    coverArtUrl = coverUrl,
-                    contentDescription = song.title,
-                    shape = RoundedCornerShape(14.dp),
-                    sizePx = 240,
-                    modifier = Modifier.size(56.dp),
-                )
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = song.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = song.artist,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    AudioQualityPill(quality = song.audioQuality)
-                }
-            }
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 8.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-
-            SheetActionRow(
-                icon = Icons.Rounded.SkipNext,
-                label = tr(R.string.action_play_next),
-                onClick = { onPlayNext(); onDismiss() },
-            )
-            SheetActionRow(
-                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                label = tr(R.string.action_add_to_queue),
-                onClick = { onAddToQueue(); onDismiss() },
-            )
-            SheetActionRow(
-                icon = if (song.starred) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                label = tr(if (song.starred) R.string.action_remove_favorite else R.string.action_add_favorite),
-                onClick = { onToggleStar(); onDismiss() },
-            )
-            SheetActionRow(
-                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                label = tr(R.string.action_add_to_playlist),
-                onClick = { onDismiss(); onAddToPlaylist() },
-            )
-            if (onOpenAlbum != null && !song.albumId.isNullOrBlank()) {
-                SheetActionRow(
-                    icon = Icons.Rounded.Album,
-                    label = tr(R.string.action_go_to_album),
-                    onClick = { onDismiss(); onOpenAlbum() },
-                )
-            }
-            if (onOpenArtist != null && !song.artistId.isNullOrBlank()) {
-                SheetActionRow(
-                    icon = Icons.Rounded.Person,
-                    label = tr(R.string.action_go_to_artist),
-                    onClick = { onDismiss(); onOpenArtist() },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetActionRow(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-    }
-}
-
-@Composable
-fun AddToPlaylistDialog(
-    playlists: List<Playlist>,
-    onDismiss: () -> Unit,
-    onSelectPlaylist: (Playlist) -> Unit,
-    onCreatePlaylist: (String) -> Unit,
-) {
-    var newName by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(tr(R.string.action_add_to_playlist)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text(tr(R.string.library_new_playlist)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (newName.isNotBlank()) {
-                    TextButton(
-                        onClick = {
-                            onCreatePlaylist(newName.trim())
-                            onDismiss()
-                        },
-                    ) {
-                        Text(tr(R.string.playlist_create_and_add, newName.trim()))
-                    }
-                }
-                if (playlists.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    playlists.forEach { pl ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onSelectPlaylist(pl)
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = pl.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "${pl.songCount}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(tr(R.string.common_close)) }
-        },
-    )
 }

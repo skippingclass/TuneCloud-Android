@@ -20,8 +20,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
@@ -52,6 +55,11 @@ data class PlaybackSource(
     val targetId: String? = null,
 )
 
+data class PlayerNotice(
+    val messageResId: Int,
+    val arg: String? = null,
+)
+
 data class PlaybackUiState(
     val currentSong: Song? = null,
     val queue: List<Song> = emptyList(),
@@ -79,16 +87,21 @@ class PlayerController @Inject constructor(
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
+    private val _notices = MutableSharedFlow<PlayerNotice>(extraBufferCapacity = 4)
+    val notices: SharedFlow<PlayerNotice> = _notices.asSharedFlow()
+
     private val scrobbleTracker = ScrobbleTracker()
     private var controller: MediaController? = null
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var queueSyncJob: Job? = null
     private var nowPlayingScrobbleJob: Job? = null
+    private var pendingSeekJob: Job? = null
     private var isConnecting = false
     // Guards optimistic rapid Next/Prev/Pager skips from being flashed back by stale MediaController IPC events
     private var pendingTargetIndex: Int? = null
     private var pendingTargetExpiresAtMs: Long = 0L
+    private var lastSkipAtMs: Long = 0L
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -190,8 +203,9 @@ class PlayerController @Inject constructor(
             if (items.isEmpty()) return@launch
 
             val safeIndex = startIndex.coerceIn(0, items.lastIndex)
+            pendingSeekJob?.cancel()
             pendingTargetIndex = safeIndex
-            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 2_200L
             // Optimistic UI update for instant 0ms responsiveness
             _state.update {
                 it.copy(
@@ -227,6 +241,7 @@ class PlayerController @Inject constructor(
             }
             syncFromPlayer(mc, rebuildQueue = true)
             scheduleQueueSync()
+            _notices.tryEmit(PlayerNotice(R.string.feedback_playing_next, song.title))
         }
     }
 
@@ -244,6 +259,27 @@ class PlayerController @Inject constructor(
             }
             syncFromPlayer(mc, rebuildQueue = true)
             scheduleQueueSync()
+            _notices.tryEmit(PlayerNotice(R.string.feedback_added_to_queue, song.title))
+        }
+    }
+
+    fun addSongsToQueue(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        scope.launch {
+            val mc = requireController() ?: return@launch
+            val quality = settingsRepository.getSettings().streamQuality
+            val items = songs.mapNotNull { buildMediaItem(it, quality) }
+            if (items.isEmpty()) return@launch
+            if (mc.mediaItemCount == 0) {
+                mc.setMediaItems(items, 0, 0L)
+                mc.prepare()
+                mc.play()
+            } else {
+                mc.addMediaItems(items)
+            }
+            syncFromPlayer(mc, rebuildQueue = true)
+            scheduleQueueSync()
+            _notices.tryEmit(PlayerNotice(R.string.feedback_added_tracks_to_queue, items.size.toString()))
         }
     }
 
@@ -264,25 +300,52 @@ class PlayerController @Inject constructor(
         scheduleQueueSync()
     }
 
+    private fun dispatchOptimisticIndexSkip(mc: MediaController, targetIdx: Int, targetSong: Song, autoPlay: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        val rapid = (now - lastSkipAtMs) <= 240L
+        lastSkipAtMs = now
+        pendingTargetIndex = targetIdx
+        pendingTargetExpiresAtMs = now + 2_200L
+
+        _state.update {
+            it.copy(
+                currentIndex = targetIdx,
+                currentSong = targetSong,
+                positionMs = 0L,
+                durationMs = targetSong.durationMs,
+            )
+        }
+
+        pendingSeekJob?.cancel()
+        if (rapid) {
+            // Coalesce burst skips so ExoPlayer doesn't churn through intermediate network tracks & emit stale indices
+            pendingSeekJob = scope.launch {
+                delay(115L)
+                pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 2_200L
+                val activeMc = controller ?: return@launch
+                if (targetIdx in 0 until activeMc.mediaItemCount) {
+                    activeMc.seekTo(targetIdx, 0L)
+                    if (autoPlay && !activeMc.isPlaying) activeMc.play()
+                }
+            }
+        } else {
+            pendingSeekJob = null
+            mc.seekTo(targetIdx, 0L)
+            if (autoPlay && !mc.isPlaying) mc.play()
+        }
+    }
+
     fun skipToQueueIndex(index: Int) {
         val mc = controller ?: return
         val currentQueue = _state.value.queue
         if (index !in 0 until mc.mediaItemCount) return
-        pendingTargetIndex = index
-        pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
-        // Optimistic UI update so skipping feels instantaneous at 120fps with zero title blink
-        currentQueue.getOrNull(index)?.let { targetSong ->
-            _state.update {
-                it.copy(
-                    currentIndex = index,
-                    currentSong = targetSong,
-                    positionMs = 0L,
-                    durationMs = targetSong.durationMs,
-                )
-            }
+        val targetSong = currentQueue.getOrNull(index)
+        if (targetSong != null) {
+            dispatchOptimisticIndexSkip(mc, index, targetSong, autoPlay = true)
+        } else {
+            mc.seekTo(index, 0L)
+            if (!mc.isPlaying) mc.play()
         }
-        mc.seekTo(index, 0L)
-        if (!mc.isPlaying) mc.play()
     }
 
     fun togglePlayPause() {
@@ -316,26 +379,17 @@ class PlayerController @Inject constructor(
                 mc.repeatMode == Player.REPEAT_MODE_ALL -> 0
                 else -> return
             }
-            pendingTargetIndex = nextIdx
-            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
-            val nextSong = currentQueue[nextIdx]
-            _state.update {
-                it.copy(
-                    currentIndex = nextIdx,
-                    currentSong = nextSong,
-                    positionMs = 0L,
-                    durationMs = nextSong.durationMs,
-                )
-            }
-            mc.seekTo(nextIdx, 0L)
+            dispatchOptimisticIndexSkip(mc, nextIdx, currentQueue[nextIdx])
             return
         }
 
         if (!mc.hasNextMediaItem()) return
         val nextIdx = mc.nextMediaItemIndex
         if (nextIdx in currentQueue.indices) {
+            pendingSeekJob?.cancel()
+            pendingSeekJob = null
             pendingTargetIndex = nextIdx
-            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 2_200L
             val nextSong = currentQueue[nextIdx]
             _state.update {
                 it.copy(
@@ -372,25 +426,16 @@ class PlayerController @Inject constructor(
                     return
                 }
             }
-            pendingTargetIndex = prevIdx
-            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
-            val prevSong = currentQueue[prevIdx]
-            _state.update {
-                it.copy(
-                    currentIndex = prevIdx,
-                    currentSong = prevSong,
-                    positionMs = 0L,
-                    durationMs = prevSong.durationMs,
-                )
-            }
-            mc.seekTo(prevIdx, 0L)
+            dispatchOptimisticIndexSkip(mc, prevIdx, currentQueue[prevIdx])
             return
         }
 
         val prevIdx = mc.previousMediaItemIndex
         if (prevIdx in currentQueue.indices) {
+            pendingSeekJob?.cancel()
+            pendingSeekJob = null
             pendingTargetIndex = prevIdx
-            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 850L
+            pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 2_200L
             val prevSong = currentQueue[prevIdx]
             _state.update {
                 it.copy(
@@ -472,6 +517,8 @@ class PlayerController @Inject constructor(
     fun stopAndClear() {
         sleepTimerJob?.cancel()
         nowPlayingScrobbleJob?.cancel()
+        pendingSeekJob?.cancel()
+        pendingSeekJob = null
         stopPositionTicker()
         pendingTargetIndex = null
         scrobbleTracker.reset()
@@ -526,12 +573,12 @@ class PlayerController @Inject constructor(
         val playerIdx = player.currentMediaItemIndex.takeIf { it in queue.indices } ?: -1
         val now = SystemClock.elapsedRealtime()
         val pending = pendingTargetIndex
+        val seekInFlight = pendingSeekJob?.isActive == true
         val keepOptimistic = pending != null &&
             pending in queue.indices &&
-            playerIdx != pending &&
-            now < pendingTargetExpiresAtMs
+            (seekInFlight || (playerIdx != pending && now < pendingTargetExpiresAtMs))
 
-        if (pending != null && (playerIdx == pending || now >= pendingTargetExpiresAtMs)) {
+        if (pending != null && !seekInFlight && (playerIdx == pending || now >= pendingTargetExpiresAtMs)) {
             pendingTargetIndex = null
         }
 
@@ -568,16 +615,20 @@ class PlayerController @Inject constructor(
         positionTickerJob = scope.launch {
             while (isActive) {
                 val mc = controller ?: break
-                val pos = mc.currentPosition.coerceAtLeast(0L)
-                val dur = mc.duration.takeIf { it > 0L }
-                    ?: _state.value.currentSong?.durationMs
-                    ?: 0L
-                _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                val hasPendingSkip = pendingTargetIndex != null &&
+                    (pendingSeekJob?.isActive == true || SystemClock.elapsedRealtime() < pendingTargetExpiresAtMs)
+                if (!hasPendingSkip) {
+                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    val dur = mc.duration.takeIf { it > 0L }
+                        ?: _state.value.currentSong?.durationMs
+                        ?: 0L
+                    _state.update { it.copy(positionMs = pos, durationMs = dur) }
 
-                val currentSong = _state.value.currentSong
-                if (currentSong != null && scrobbleTracker.shouldSubmitScrobble(currentSong.id, pos, dur)) {
-                    launch(Dispatchers.IO) {
-                        libraryRepository.scrobble(currentSong.id, submission = true)
+                    val currentSong = _state.value.currentSong
+                    if (currentSong != null && scrobbleTracker.shouldSubmitScrobble(currentSong.id, pos, dur)) {
+                        launch(Dispatchers.IO) {
+                            libraryRepository.scrobble(currentSong.id, submission = true)
+                        }
                     }
                 }
                 delay(250L)

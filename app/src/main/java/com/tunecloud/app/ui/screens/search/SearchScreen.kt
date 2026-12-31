@@ -1,5 +1,9 @@
 package com.tunecloud.app.ui.screens.search
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,13 +30,12 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -63,6 +68,7 @@ import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.components.SectionHeaderRow
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
+import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -201,6 +207,7 @@ fun SearchScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playerController.state.collectAsStateWithLifecycle()
+    val hairline = LocalHairlineBorder.current
     var activeSongMenu by remember { mutableStateOf<Song?>(null) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
 
@@ -256,11 +263,31 @@ fun SearchScreen(
                         SearchFilter.ALBUMS -> tr(R.string.library_tab_albums)
                         SearchFilter.ARTISTS -> tr(R.string.library_tab_artists)
                     }
-                    FilterChip(
-                        selected = state.filter == filter,
-                        onClick = { viewModel.onSelectFilter(filter) },
-                        label = { Text("$filterLabel$countSuffix") },
+                    val selected = state.filter == filter
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "searchChipBg",
                     )
+                    val pillFg by animateColorAsState(
+                        targetValue = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        label = "searchChipFg",
+                    )
+                    Surface(
+                        onClick = { viewModel.onSelectFilter(filter) },
+                        shape = RoundedCornerShape(50),
+                        color = pillBg,
+                        border = if (selected) null else BorderStroke(0.8.dp, hairline),
+                    ) {
+                        Text(
+                            text = "$filterLabel$countSuffix",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            ),
+                            color = pillFg,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
                 }
             }
         }
@@ -293,17 +320,30 @@ fun SearchScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             state.history.forEach { term ->
-                                AssistChip(
+                                Surface(
                                     onClick = { viewModel.selectHistoryQuery(term) },
-                                    label = { Text(term) },
-                                    leadingIcon = {
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.surfaceContainer,
+                                    border = BorderStroke(0.8.dp, hairline),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
                                         Icon(
                                             Icons.Rounded.History,
                                             contentDescription = null,
-                                            modifier = Modifier.height(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
                                         )
-                                    },
-                                )
+                                        Text(
+                                            text = term,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -411,6 +451,7 @@ fun SearchScreen(
                                 },
                                 onMoreClick = { activeSongMenu = song },
                                 onToggleStar = { viewModel.toggleSongStar(song) },
+                                onSwipeToQueue = { viewModel.playerController.addToQueue(song) },
                                 modifier = Modifier.padding(horizontal = 14.dp),
                             )
                         }
@@ -440,6 +481,7 @@ fun SearchScreen(
             onDismiss = { songForPlaylist = null },
             onSelectPlaylist = { pl -> viewModel.addSongToPlaylist(pl.id, song.id) },
             onCreatePlaylist = { name -> viewModel.createPlaylistWithSong(name, song.id) },
+            coverUrlProvider = { viewModel.coverUrl(it, 200) },
         )
     }
 }

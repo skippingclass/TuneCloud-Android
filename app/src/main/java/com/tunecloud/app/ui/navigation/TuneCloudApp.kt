@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Search
@@ -51,11 +52,13 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -95,10 +98,13 @@ import com.tunecloud.app.ui.screens.nowplaying.NowPlayingScreen
 import com.tunecloud.app.ui.screens.search.SearchScreen
 import com.tunecloud.app.ui.screens.settings.SettingsScreen
 import com.tunecloud.app.ui.theme.DynamicPlayerColors
+import com.tunecloud.app.ui.theme.LocalAppResources
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
+import com.tunecloud.app.ui.theme.LocalNowPlayingExpanded
 import com.tunecloud.app.ui.theme.TuneCloudTheme
 import com.tunecloud.app.ui.theme.rememberDynamicPlayerColors
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -208,9 +214,30 @@ private fun AuthenticatedAppShell(
 ) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
+    val appResources = LocalAppResources.current
     var nowPlayingExpanded by remember { mutableStateOf(initialOpenNowPlaying) }
+    var activeToastText by remember { mutableStateOf<String?>(null) }
+    var toastSeq by remember { mutableStateOf(0) }
 
     val currentSong = playbackState.currentSong
+
+    LaunchedEffect(Unit) {
+        rootViewModel.playerController.notices.collect { notice ->
+            activeToastText = if (notice.arg != null) {
+                appResources.getString(notice.messageResId, notice.arg)
+            } else {
+                appResources.getString(notice.messageResId)
+            }
+            toastSeq++
+        }
+    }
+
+    LaunchedEffect(toastSeq) {
+        if (activeToastText != null) {
+            delay(2_200L)
+            activeToastText = null
+        }
+    }
 
     LaunchedEffect(playbackState.errorMessage) {
         playbackState.errorMessage?.let { msg ->
@@ -242,8 +269,9 @@ private fun AuthenticatedAppShell(
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
-    // Keep the floating nav pill visible on detail screens too (only hide on Settings)
-    val showBottomBar = currentDest != null && !currentDest.hasRoute<SettingsRoute>()
+    // Keep the floating nav pill visible everywhere (including Settings & detail screens)
+    val showBottomBar = currentDest != null
+    val isOnSettings = currentDest?.hasRoute<SettingsRoute>() == true
     var lastTopTabIndex by remember { mutableStateOf(0) }
     val activeTabIndex = when {
         currentDest == null -> lastTopTabIndex
@@ -262,7 +290,8 @@ private fun AuthenticatedAppShell(
         }
     )
 
-    SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalNowPlayingExpanded provides nowPlayingExpanded) {
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
         val sharedScope = this
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -371,7 +400,7 @@ private fun AuthenticatedAppShell(
                 }
             }
 
-            // Floating Mini Player + Floating Pill Nav Bar with TuneCloud-style sliding capsule!
+            // Floating Toast Pill + Floating Mini Player + Floating Pill Nav Bar with TuneCloud-style sliding capsule!
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -379,7 +408,44 @@ private fun AuthenticatedAppShell(
                     .navigationBarsPadding()
                     .padding(bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                AnimatedVisibility(
+                    visible = activeToastText != null && !nowPlayingExpanded,
+                    enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 2 }) + scaleIn(initialScale = 0.94f),
+                    exit = fadeOut(tween(180)) + slideOutVertically(targetOffsetY = { it / 2 }),
+                ) {
+                    activeToastText?.let { toast ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+                            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                            shadowElevation = 10.dp,
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = toast,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 AnimatedVisibility(
                     visible = currentSong != null && !nowPlayingExpanded,
                     enter = slideInVertically(
@@ -436,12 +502,19 @@ private fun AuthenticatedAppShell(
                                 label = "navSlidingPill",
                             )
 
+                            val indicatorAlpha by animateFloatAsState(
+                                targetValue = if (isOnSettings) 0f else 1f,
+                                animationSpec = tween(180),
+                                label = "navIndicatorAlpha",
+                            )
+
                             // Sliding TuneCloud-style glass/tonal capsule indicator
                             Box(
                                 modifier = Modifier
                                     .offset(x = indicatorOffset)
                                     .width(slotWidth)
                                     .fillMaxHeight()
+                                    .graphicsLayer { alpha = indicatorAlpha }
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
                             )
@@ -454,7 +527,7 @@ private fun AuthenticatedAppShell(
                                     ExpressiveNavPillItem(
                                         icon = dest.icon,
                                         label = dest.label,
-                                        selected = index == activeTabIndex,
+                                        selected = !isOnSettings && index == activeTabIndex,
                                         onClick = {
                                             lastTopTabIndex = index
                                             navController.navigate(dest.route) {
@@ -492,6 +565,7 @@ private fun AuthenticatedAppShell(
                 )
             }
         }
+    }
     }
 }
 

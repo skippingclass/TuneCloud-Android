@@ -34,27 +34,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.ViewModule
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,8 +90,12 @@ import com.tunecloud.app.ui.components.AlbumCard
 import com.tunecloud.app.ui.components.ArtistRow
 import com.tunecloud.app.ui.components.CoverArtwork
 import com.tunecloud.app.ui.components.ExpressiveLoader
+import com.tunecloud.app.ui.components.PlaylistActionsBottomSheet
 import com.tunecloud.app.ui.components.SongActionsBottomSheet
 import com.tunecloud.app.ui.components.SongListRow
+import com.tunecloud.app.ui.components.TuneCloudChoiceSheet
+import com.tunecloud.app.ui.components.TuneCloudConfirmSheet
+import com.tunecloud.app.ui.components.TuneCloudTextInputSheet
 import com.tunecloud.app.ui.components.expressiveClickable
 import com.tunecloud.app.ui.components.formatDurationSec
 import com.tunecloud.app.ui.theme.LocalDesignSettings
@@ -252,6 +253,40 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun renamePlaylist(playlistId: String, newName: String) {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            libraryRepository.renamePlaylist(playlistId, newName.trim()).onSuccess {
+                loadPlaylists()
+            }
+        }
+    }
+
+    fun playPlaylist(playlist: Playlist, shuffle: Boolean) {
+        viewModelScope.launch {
+            libraryRepository.getPlaylist(playlist.id).onSuccess { full ->
+                if (full.songs.isNotEmpty()) {
+                    playerController.playSongs(
+                        full.songs,
+                        startIndex = 0,
+                        shuffle = shuffle,
+                        source = PlaybackSource(PlaybackSourceType.PLAYLIST, full.name, full.id),
+                    )
+                }
+            }
+        }
+    }
+
+    fun addPlaylistToQueue(playlist: Playlist) {
+        viewModelScope.launch {
+            libraryRepository.getPlaylist(playlist.id).onSuccess { full ->
+                if (full.songs.isNotEmpty()) {
+                    playerController.addSongsToQueue(full.songs)
+                }
+            }
+        }
+    }
+
     fun toggleSongStar(song: Song) {
         val next = !song.starred
         _uiState.update { st ->
@@ -279,6 +314,9 @@ fun LibraryScreen(
 
     var activeSongMenu by remember { mutableStateOf<Song?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
+    var activePlaylistMenu by remember { mutableStateOf<Playlist?>(null) }
+    var playlistToRename by remember { mutableStateOf<Playlist?>(null) }
+    var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
@@ -322,58 +360,28 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (state.selectedTab == LibraryTab.ALBUMS) {
-                        Box {
-                            Surface(
-                                onClick = { sortMenuExpanded = true },
-                                shape = RoundedCornerShape(50),
-                                color = MaterialTheme.colorScheme.surfaceContainer,
-                                border = BorderStroke(0.8.dp, hairline),
+                        Surface(
+                            onClick = { sortMenuExpanded = true },
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(0.8.dp, hairline),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.Sort,
-                                        contentDescription = tr(R.string.library_sort),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text = state.albumSort.localizedLabel(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
-                            }
-                            DropdownMenu(
-                                expanded = sortMenuExpanded,
-                                onDismissRequest = { sortMenuExpanded = false },
-                            ) {
-                                listOf(
-                                    AlbumListType.NEWEST,
-                                    AlbumListType.RECENT,
-                                    AlbumListType.ALPHABETICAL_BY_NAME,
-                                    AlbumListType.ALPHABETICAL_BY_ARTIST,
-                                    AlbumListType.FREQUENT,
-                                    AlbumListType.RANDOM,
-                                    AlbumListType.STARRED,
-                                ).forEach { sort ->
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = sort.localizedLabel(),
-                                                fontWeight = if (sort == state.albumSort) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (sort == state.albumSort) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                            )
-                                        },
-                                        onClick = {
-                                            sortMenuExpanded = false
-                                            viewModel.selectAlbumSort(sort)
-                                        },
-                                    )
-                                }
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = tr(R.string.library_sort),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = state.albumSort.localizedLabel(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
                             }
                         }
 
@@ -652,6 +660,7 @@ fun LibraryScreen(
                                             },
                                             onMoreClick = { activeSongMenu = song },
                                             onToggleStar = { viewModel.toggleSongStar(song) },
+                                            onSwipeToQueue = { viewModel.playerController.addToQueue(song) },
                                             showDivider = index < filteredSongs.lastIndex,
                                             modifier = Modifier.animateItem(),
                                         )
@@ -704,10 +713,10 @@ fun LibraryScreen(
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
                                             }
-                                            IconButton(onClick = { viewModel.deletePlaylist(playlist.id) }) {
+                                            IconButton(onClick = { activePlaylistMenu = playlist }) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Delete,
-                                                    contentDescription = tr(R.string.library_delete_playlist),
+                                                    imageVector = Icons.Rounded.MoreVert,
+                                                    contentDescription = tr(R.string.playlist_menu_title),
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.size(20.dp),
                                                 )
@@ -789,40 +798,72 @@ fun LibraryScreen(
             onDismiss = { songForPlaylistDialog = null },
             onSelectPlaylist = { pl -> viewModel.addSongToPlaylist(pl.id, song.id) },
             onCreatePlaylist = { name -> viewModel.createPlaylist(name, listOf(song.id)) },
+            coverUrlProvider = { viewModel.coverUrl(it, 200) },
+        )
+    }
+
+    if (sortMenuExpanded) {
+        val sortOptions = listOf(
+            AlbumListType.NEWEST,
+            AlbumListType.RECENT,
+            AlbumListType.ALPHABETICAL_BY_NAME,
+            AlbumListType.ALPHABETICAL_BY_ARTIST,
+            AlbumListType.FREQUENT,
+            AlbumListType.RANDOM,
+            AlbumListType.STARRED,
+        ).map { it to it.localizedLabel() }
+        TuneCloudChoiceSheet(
+            title = tr(R.string.sort_sheet_title),
+            options = sortOptions,
+            selected = state.albumSort,
+            onSelect = { viewModel.selectAlbumSort(it) },
+            onDismiss = { sortMenuExpanded = false },
+        )
+    }
+
+    activePlaylistMenu?.let { pl ->
+        PlaylistActionsBottomSheet(
+            playlist = pl,
+            coverUrl = viewModel.coverUrl(pl.coverArtId, 300),
+            onDismiss = { activePlaylistMenu = null },
+            onPlay = { viewModel.playPlaylist(pl, shuffle = false) },
+            onShuffle = { viewModel.playPlaylist(pl, shuffle = true) },
+            onAddAllToQueue = { viewModel.addPlaylistToQueue(pl) },
+            onRename = { playlistToRename = pl },
+            onDelete = { playlistToDelete = pl },
+        )
+    }
+
+    playlistToRename?.let { pl ->
+        TuneCloudTextInputSheet(
+            title = tr(R.string.playlist_rename_title),
+            label = tr(R.string.library_playlist_name),
+            initialValue = pl.name,
+            confirmLabel = tr(R.string.common_save),
+            icon = Icons.Rounded.Edit,
+            onConfirm = { viewModel.renamePlaylist(pl.id, it) },
+            onDismiss = { playlistToRename = null },
+        )
+    }
+
+    playlistToDelete?.let { pl ->
+        TuneCloudConfirmSheet(
+            title = tr(R.string.playlist_delete_confirm_title),
+            body = tr(R.string.playlist_delete_confirm_body, pl.name),
+            confirmLabel = tr(R.string.common_delete),
+            onConfirm = { viewModel.deletePlaylist(pl.id) },
+            onDismiss = { playlistToDelete = null },
         )
     }
 
     if (showCreatePlaylistDialog) {
-        var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showCreatePlaylistDialog = false },
-            title = { Text(tr(R.string.library_new_playlist)) },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(tr(R.string.library_playlist_name)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.createPlaylist(name)
-                        showCreatePlaylistDialog = false
-                    },
-                    enabled = name.isNotBlank(),
-                ) {
-                    Text(tr(R.string.common_create))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreatePlaylistDialog = false }) {
-                    Text(tr(R.string.common_cancel))
-                }
-            },
+        TuneCloudTextInputSheet(
+            title = tr(R.string.library_new_playlist),
+            label = tr(R.string.library_playlist_name),
+            confirmLabel = tr(R.string.common_create),
+            icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+            onConfirm = { viewModel.createPlaylist(it) },
+            onDismiss = { showCreatePlaylistDialog = false },
         )
     }
 }

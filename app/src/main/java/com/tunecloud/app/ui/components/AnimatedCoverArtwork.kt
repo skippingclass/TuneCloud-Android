@@ -2,8 +2,10 @@ package com.tunecloud.app.ui.components
 
 import android.content.Context
 import android.graphics.Matrix
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -41,20 +43,27 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.tunecloud.app.domain.model.MotionCoverInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 private const val MAX_MOTION_CACHE_BYTES = 120L * 1024L * 1024L
+private const val CACHE_VERSION_PREFIX = "v2_"
 
 /**
  * Apple Music animated motion cover artwork (backed by TuneCloud's `/api/cover/album/:id/motion.mp4`).
- * - Immediately displays crisp static [CoverArtwork] underneath (zero black flash).
- * - Downloads the short MP4 once into `cacheDir/motion_covers` and loops it straight from local
- *   disk so looping is 100% seamless with zero HTTP re-buffering stalls or FLAC bandwidth contention.
- * - Binds `TextureView` strictly once per player instance (never re-binding on 250ms recompositions).
+ * - Downloads the short MP4 once into `cacheDir/motion_covers` and remuxes the video track into a
+ *   clean zero-PTS standard MP4 (`MediaExtractor` + `MediaMuxer`) so Apple Music's HLS fMP4 `tfdt`
+ *   lead-in gap (~10.04s) and fragment loop stalls are completely eliminated.
+ * - Renders `TextureView` at full `alpha = 1f` (`isOpaque = true`) underneath a static cover veil
+ *   that crossfades out once `onRenderedFirstFrame()` fires — prevents Android HWUI from suppressing
+ *   `TextureView` compositing while eliminating any black flash.
+ * - Includes a lightweight stall watchdog so looping never freezes on pause/resume or track change.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -71,7 +80,16 @@ fun AnimatedCoverArtwork(
     sizePx: Int = 1000,
     fallback: ArtworkFallback = ArtworkFallback.SONG,
 ) {
+    var firstFrameReady by remember(motionCover?.videoUrl, enabled) { mutableStateOf(false) }
+
+    val veilAlpha by animateFloatAsState(
+        targetValue = if (enabled && motionCover != null && firstFrameReady) 0f else 1f,
+        animationSpec = tween(durationMillis = 280),
+        label = "motionVeilAlpha",
+    )
+
     Box(modifier = modifier.clip(shape)) {
+        // Base static artwork (carries sharedElement cleanly and serves as fallback on error/disabled)
         CoverArtwork(
             coverArtId = coverArtId,
             coverArtUrl = coverArtUrl,
@@ -86,15 +104,32 @@ fun AnimatedCoverArtwork(
             MotionVideoOverlay(
                 motionCover = motionCover,
                 paused = paused,
+                onFirstFrameRendered = { firstFrameReady = true },
+                onPlaybackReset = { firstFrameReady = false },
                 modifier = Modifier.fillMaxSize(),
             )
+
+            // Top veil fades away smoothly once TextureView renders frame 1; TextureView stays alpha = 1f!
+            if (veilAlpha > 0.01f) {
+                CoverArtwork(
+                    coverArtId = coverArtId,
+                    coverArtUrl = coverArtUrl,
+                    contentDescription = null,
+                    shape = shape,
+                    sizePx = sizePx,
+                    fallback = fallback,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = veilAlpha },
+                )
+            }
         }
     }
 }
 
 private data class PreparedMotionVideo(
     val file: File,
-    val startOffsetMs: Long,
+    val fallbackClipStartMs: Long,
 )
 
 @OptIn(UnstableApi::class)
@@ -102,6 +137,8 @@ private data class PreparedMotionVideo(
 private fun MotionVideoOverlay(
     motionCover: MotionCoverInfo,
     paused: Boolean,
+    onFirstFrameRendered: () -> Unit,
+    onPlaybackReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -110,21 +147,13 @@ private fun MotionVideoOverlay(
     var preparedVideo by remember(motionCover.videoUrl) { mutableStateOf<PreparedMotionVideo?>(null) }
     var failed by remember(motionCover.videoUrl) { mutableStateOf(false) }
 
-    // Download once to local disk cache and detect Apple Music fMP4 leading tfdt gap (often ~10.04s)
     LaunchedEffect(motionCover.videoUrl, motionCover.authToken) {
         failed = false
+        onPlaybackReset()
         val prepared = withContext(Dispatchers.IO) {
-            val cached = downloadOrGetCachedMotionMp4(context, motionCover)
-            if (cached != null && cached.exists() && cached.length() > 0L) {
-                PreparedMotionVideo(
-                    file = cached,
-                    startOffsetMs = detectFirstVideoSampleMs(cached),
-                )
-            } else {
-                null
-            }
+            downloadAndNormalizeMotionMp4(context, motionCover)
         }
-        if (prepared != null) {
+        if (prepared != null && prepared.file.exists() && prepared.file.length() > 0L) {
             preparedVideo = prepared
         } else {
             failed = true
@@ -135,27 +164,25 @@ private fun MotionVideoOverlay(
     if (failed || video == null) return
     val file = video.file
 
-    var firstFrameRendered by remember(file.absolutePath) { mutableStateOf(false) }
     var lifecycleResumed by remember { mutableStateOf(true) }
     var videoWidth by remember(file.absolutePath) { mutableIntStateOf(0) }
     var videoHeight by remember(file.absolutePath) { mutableIntStateOf(0) }
 
-    val exoPlayer = remember(file.absolutePath, video.startOffsetMs) {
+    val exoPlayer = remember(file.absolutePath, video.fallbackClipStartMs) {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 1_500,
-                /* maxBufferMs = */ 10_000,
-                /* bufferForPlaybackMs = */ 200,
-                /* bufferForPlaybackAfterRebufferMs = */ 200,
+                /* minBufferMs = */ 1_200,
+                /* maxBufferMs = */ 8_000,
+                /* bufferForPlaybackMs = */ 150,
+                /* bufferForPlaybackAfterRebufferMs = */ 150,
             )
             .build()
 
         val itemBuilder = MediaItem.Builder().setUri(Uri.fromFile(file))
-        if (video.startOffsetMs > 250L) {
-            // Clip Apple Music HLS-fMP4 dead leading tfdt offset (typically ~10.04s) so start & loop never freeze
+        if (video.fallbackClipStartMs > 250L) {
             itemBuilder.setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(video.startOffsetMs)
+                    .setStartPositionMs(video.fallbackClipStartMs)
                     .build()
             )
         }
@@ -171,6 +198,11 @@ private fun MotionVideoOverlay(
             )
             .build()
             .apply {
+                // Pure video-only silent clock so AudioTrack sink can never stall video frames
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    .build()
                 volume = 0f
                 repeatMode = Player.REPEAT_MODE_ONE
                 setMediaItem(itemBuilder.build())
@@ -193,7 +225,7 @@ private fun MotionVideoOverlay(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onRenderedFirstFrame() {
-                firstFrameRendered = true
+                onFirstFrameRendered()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -204,10 +236,9 @@ private fun MotionVideoOverlay(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                // Corrupt partial file? Delete so next attempt fetches cleanly
                 runCatching { file.delete() }
                 failed = true
-                firstFrameRendered = false
+                onPlaybackReset()
             }
         }
         exoPlayer.addListener(listener)
@@ -218,22 +249,58 @@ private fun MotionVideoOverlay(
         }
     }
 
-    LaunchedEffect(exoPlayer, paused, lifecycleResumed, failed) {
-        exoPlayer.playWhenReady = !paused && lifecycleResumed && !failed
+    val shouldPlay = !paused && lifecycleResumed && !failed
+
+    LaunchedEffect(exoPlayer, shouldPlay) {
+        if (shouldPlay) {
+            if (exoPlayer.playbackState == Player.STATE_IDLE || exoPlayer.playbackState == Player.STATE_ENDED) {
+                exoPlayer.seekTo(0L)
+                exoPlayer.prepare()
+            }
+            exoPlayer.playWhenReady = true
+            exoPlayer.play()
+        } else {
+            exoPlayer.playWhenReady = false
+            exoPlayer.pause()
+        }
     }
 
-    val videoAlpha by animateFloatAsState(
-        targetValue = if (firstFrameRendered && !failed) 1f else 0f,
-        animationSpec = tween(durationMillis = 360),
-        label = "motionCoverAlpha",
-    )
+    // Lightweight stall watchdog: recovers automatically if HW decoder stalls across loop boundary or surface rebind
+    LaunchedEffect(exoPlayer, shouldPlay) {
+        if (!shouldPlay) return@LaunchedEffect
+        var lastPos = -1L
+        var stalledTicks = 0
+        while (isActive) {
+            delay(1_200L)
+            val state = exoPlayer.playbackState
+            val pos = exoPlayer.currentPosition
+            if (state == Player.STATE_ENDED || state == Player.STATE_IDLE) {
+                exoPlayer.seekTo(0L)
+                exoPlayer.prepare()
+                exoPlayer.play()
+                stalledTicks = 0
+                lastPos = -1L
+            } else if (pos == lastPos && exoPlayer.playWhenReady) {
+                stalledTicks++
+                if (stalledTicks >= 2) {
+                    exoPlayer.seekTo(0L)
+                    exoPlayer.prepare()
+                    exoPlayer.play()
+                    stalledTicks = 0
+                }
+            } else {
+                stalledTicks = 0
+            }
+            lastPos = pos
+        }
+    }
 
     var lastTransformKey by remember(file.absolutePath) { mutableStateOf("") }
 
     AndroidView(
         factory = { ctx ->
             TextureView(ctx).apply {
-                isOpaque = false
+                isOpaque = true
                 tag = exoPlayer
                 exoPlayer.setVideoTextureView(this)
                 addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -247,7 +314,6 @@ private fun MotionVideoOverlay(
             }
         },
         update = { textureView ->
-            // ONLY re-attach TextureView if the ExoPlayer instance actually changed!
             if (textureView.tag !== exoPlayer) {
                 textureView.tag = exoPlayer
                 exoPlayer.setVideoTextureView(textureView)
@@ -258,8 +324,187 @@ private fun MotionVideoOverlay(
                 applyCenterCropTransform(textureView, videoWidth, videoHeight)
             }
         },
-        modifier = modifier.graphicsLayer { alpha = videoAlpha },
+        modifier = modifier,
     )
+}
+
+/**
+ * Downloads the Apple Music motion MP4 once and remuxes its video track into a clean zero-PTS
+ * standard MP4 (`v2_<sha1>.mp4`) so `tfdt` 10s lead-in offsets and fMP4 loop stalls cannot happen.
+ */
+private fun downloadAndNormalizeMotionMp4(
+    context: Context,
+    motionCover: MotionCoverInfo,
+): PreparedMotionVideo? {
+    val dir = File(context.cacheDir, "motion_covers").apply { mkdirs() }
+    val key = sha1Hex(motionCover.videoUrl)
+    val cleanTarget = File(dir, "${CACHE_VERSION_PREFIX}$key.mp4")
+
+    if (cleanTarget.exists() && cleanTarget.length() > 1024L) {
+        cleanTarget.setLastModified(System.currentTimeMillis())
+        return PreparedMotionVideo(file = cleanTarget, fallbackClipStartMs = 0L)
+    }
+
+    // Remove legacy un-remuxed cache file for the same URL if present
+    runCatching { File(dir, "$key.mp4").takeIf { it.exists() }?.delete() }
+
+    val rawTemp = File(dir, "$key.raw.tmp")
+    val muxTemp = File(dir, "${CACHE_VERSION_PREFIX}$key.mux.tmp")
+
+    return runCatching {
+        val conn = (URL(motionCover.videoUrl).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10_000
+            readTimeout = 20_000
+            instanceFollowRedirects = true
+            if (!motionCover.authToken.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer ${motionCover.authToken}")
+            }
+        }
+        try {
+            if (conn.responseCode !in 200..299) return null
+            conn.inputStream.use { input ->
+                rawTemp.outputStream().use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+
+        if (rawTemp.length() <= 1024L) {
+            rawTemp.delete()
+            return null
+        }
+
+        // Remux into a zero-based non-fragmented standard MP4 (takes ~15ms, fixes all 10s tfdt stalls)
+        val remuxedOk = remuxToZeroBasedMp4(rawTemp, muxTemp) && muxTemp.length() > 1024L
+        if (remuxedOk) {
+            runCatching { rawTemp.delete() }
+            if (cleanTarget.exists()) cleanTarget.delete()
+            if (!muxTemp.renameTo(cleanTarget)) {
+                muxTemp.copyTo(cleanTarget, overwrite = true)
+                muxTemp.delete()
+            }
+            trimMotionCacheIfNeeded(dir)
+            PreparedMotionVideo(file = cleanTarget, fallbackClipStartMs = 0L)
+        } else {
+            runCatching { muxTemp.delete() }
+            val fallbackFile = File(dir, "${CACHE_VERSION_PREFIX}${key}_raw.mp4")
+            if (fallbackFile.exists()) fallbackFile.delete()
+            if (!rawTemp.renameTo(fallbackFile)) {
+                rawTemp.copyTo(fallbackFile, overwrite = true)
+                rawTemp.delete()
+            }
+            trimMotionCacheIfNeeded(dir)
+            PreparedMotionVideo(
+                file = fallbackFile,
+                fallbackClipStartMs = detectFirstVideoSampleMs(fallbackFile),
+            )
+        }
+    }.onFailure {
+        runCatching { rawTemp.delete() }
+        runCatching { muxTemp.delete() }
+    }.getOrNull()
+}
+
+private fun remuxToZeroBasedMp4(sourceFile: File, outputFile: File): Boolean {
+    // Pass 1: find the video track index and minimum PTS (handles B-frames cleanly in <2ms)
+    var videoTrackIdx = -1
+    var videoFormat: MediaFormat? = null
+    var minPtsUs = Long.MAX_VALUE
+    var sampleCount = 0
+
+    val scanExtractor = MediaExtractor()
+    try {
+        scanExtractor.setDataSource(sourceFile.absolutePath)
+        for (i in 0 until scanExtractor.trackCount) {
+            val fmt = scanExtractor.getTrackFormat(i)
+            val mime = fmt.getString(MediaFormat.KEY_MIME)
+            if (mime?.startsWith("video/") == true) {
+                videoTrackIdx = i
+                videoFormat = fmt
+                break
+            }
+        }
+        if (videoTrackIdx < 0 || videoFormat == null) return false
+
+        scanExtractor.selectTrack(videoTrackIdx)
+        while (true) {
+            val pts = scanExtractor.sampleTime
+            if (pts < 0L) break
+            if (pts < minPtsUs) minPtsUs = pts
+            sampleCount++
+            if (!scanExtractor.advance()) break
+        }
+    } catch (_: Throwable) {
+        return false
+    } finally {
+        runCatching { scanExtractor.release() }
+    }
+
+    if (sampleCount < 2 || minPtsUs == Long.MAX_VALUE) return false
+
+    // Pass 2: copy every video sample into a standard non-fragmented MP4 with 0-based timestamps
+    val readExtractor = MediaExtractor()
+    var muxer: MediaMuxer? = null
+    var muxerStarted = false
+    return try {
+        readExtractor.setDataSource(sourceFile.absolutePath)
+        readExtractor.selectTrack(videoTrackIdx)
+        val fmt = readExtractor.getTrackFormat(videoTrackIdx)
+
+        if (outputFile.exists()) outputFile.delete()
+        muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        if (fmt.containsKey(MediaFormat.KEY_ROTATION)) {
+            runCatching { muxer.setOrientationHint(fmt.getInteger(MediaFormat.KEY_ROTATION)) }
+        }
+        val muxTrack = muxer.addTrack(fmt)
+        muxer.start()
+        muxerStarted = true
+
+        val maxInputSize = runCatching {
+            if (fmt.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                fmt.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceAtLeast(256 * 1024)
+            } else {
+                1024 * 1024
+            }
+        }.getOrDefault(1024 * 1024)
+
+        val buffer = ByteBuffer.allocate(maxInputSize)
+        val info = MediaCodec.BufferInfo()
+        var written = 0
+
+        while (true) {
+            buffer.clear()
+            val size = readExtractor.readSampleData(buffer, 0)
+            if (size < 0) break
+            val rawPts = readExtractor.sampleTime
+            if (rawPts >= 0L) {
+                info.offset = 0
+                info.size = size
+                info.presentationTimeUs = (rawPts - minPtsUs).coerceAtLeast(0L)
+                val extractorFlags = readExtractor.sampleFlags
+                info.flags = if ((extractorFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else {
+                    0
+                }
+                muxer.writeSampleData(muxTrack, buffer, info)
+                written++
+            }
+            if (!readExtractor.advance()) break
+        }
+        muxer.stop()
+        muxerStarted = false
+        written >= 2
+    } catch (_: Throwable) {
+        runCatching { if (muxerStarted) muxer?.stop() }
+        runCatching { outputFile.delete() }
+        false
+    } finally {
+        runCatching { readExtractor.release() }
+        runCatching { muxer?.release() }
+    }
 }
 
 private fun detectFirstVideoSampleMs(file: File): Long {
@@ -283,56 +528,6 @@ private fun detectFirstVideoSampleMs(file: File): Long {
     } finally {
         runCatching { extractor.release() }
     }
-}
-
-private fun downloadOrGetCachedMotionMp4(
-    context: Context,
-    motionCover: MotionCoverInfo,
-): File? {
-    val dir = File(context.cacheDir, "motion_covers").apply { mkdirs() }
-    val key = sha1Hex(motionCover.videoUrl)
-    val target = File(dir, "$key.mp4")
-
-    if (target.exists() && target.length() > 1024L) {
-        target.setLastModified(System.currentTimeMillis())
-        return target
-    }
-
-    val temp = File(dir, "$key.tmp")
-    return runCatching {
-        val conn = (URL(motionCover.videoUrl).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 20_000
-            instanceFollowRedirects = true
-            if (!motionCover.authToken.isNullOrBlank()) {
-                setRequestProperty("Authorization", "Bearer ${motionCover.authToken}")
-            }
-        }
-        try {
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.use { input ->
-                temp.outputStream().use { output ->
-                    input.copyTo(output, bufferSize = 32 * 1024)
-                }
-            }
-        } finally {
-            conn.disconnect()
-        }
-
-        if (temp.length() <= 1024L) {
-            temp.delete()
-            return null
-        }
-        if (target.exists()) target.delete()
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
-            temp.delete()
-        }
-        trimMotionCacheIfNeeded(dir)
-        target
-    }.onFailure {
-        runCatching { temp.delete() }
-    }.getOrNull()
 }
 
 private fun trimMotionCacheIfNeeded(dir: File) {

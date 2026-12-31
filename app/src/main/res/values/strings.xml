@@ -146,6 +146,19 @@
     <string name="playlist_create_and_add">Create “%1$s” &amp; add</string>
     <string name="feedback_added_to_playlist">Added to playlist</string>
     <string name="feedback_playlist_created">Playlist “%1$s” created</string>
+    <string name="feedback_added_to_queue">Added to queue: %1$s</string>
+    <string name="feedback_playing_next">Playing next: %1$s</string>
+    <string name="feedback_added_tracks_to_queue">Added %1$s tracks to queue</string>
+    <string name="swipe_to_queue_label">Queue</string>
+    <string name="playlist_menu_title">Playlist options</string>
+    <string name="playlist_add_all_to_queue">Add all to queue</string>
+    <string name="playlist_delete_confirm_title">Delete playlist?</string>
+    <string name="playlist_delete_confirm_body">“%1$s” will be permanently removed from your server.</string>
+    <string name="common_delete">Delete</string>
+    <string name="sort_sheet_title">Sort albums</string>
+    <string name="queue_now_playing_label">Now playing</string>
+    <string name="queue_up_next_label">Up next</string>
+    <string name="sleep_timer_subtitle">Fade out playback automatically</string>
 
     <!-- Settings & Enum Labels -->
     <string name="settings_title">Settings</string>

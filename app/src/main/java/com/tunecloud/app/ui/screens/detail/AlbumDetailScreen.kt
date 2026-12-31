@@ -71,6 +71,7 @@ import com.tunecloud.app.ui.components.SongListRow
 import com.tunecloud.app.ui.components.formatDurationSec
 import com.tunecloud.app.ui.components.resolveArtistChoices
 import com.tunecloud.app.ui.theme.LocalDesignSettings
+import com.tunecloud.app.ui.theme.LocalNowPlayingExpanded
 import com.tunecloud.app.ui.theme.rememberDynamicPlayerColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -268,7 +269,7 @@ fun AlbumDetailScreen(
                             contentDescription = album.title,
                             motionCover = state.motionCover,
                             enabled = design.animatedCoversEnabled,
-                            paused = false,
+                            paused = LocalNowPlayingExpanded.current,
                             shape = RoundedCornerShape(24.dp),
                             sizePx = 900,
                             modifier = Modifier.size(228.dp),
@@ -400,6 +401,7 @@ fun AlbumDetailScreen(
                     },
                     onMoreClick = { activeSongMenu = song },
                     onToggleStar = { viewModel.toggleSongStar(song) },
+                    onSwipeToQueue = { viewModel.playerController.addToQueue(song) },
                     modifier = Modifier.padding(horizontal = 14.dp),
                 )
             }
@@ -434,6 +436,7 @@ fun AlbumDetailScreen(
             onDismiss = { songForPlaylist = null },
             onSelectPlaylist = { pl -> viewModel.addSongToPlaylist(pl.id, song.id) },
             onCreatePlaylist = { name -> viewModel.createPlaylistWithSong(name, song.id) },
+            coverUrlProvider = { viewModel.coverUrl(it, 200) },
         )
     }
 }

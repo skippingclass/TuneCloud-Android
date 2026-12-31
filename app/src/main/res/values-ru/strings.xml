@@ -146,6 +146,19 @@
     <string name="playlist_create_and_add">Создать «%1$s» и добавить</string>
     <string name="feedback_added_to_playlist">Добавлено в плейлист</string>
     <string name="feedback_playlist_created">Плейлист «%1$s» создан</string>
+    <string name="feedback_added_to_queue">В очереди: %1$s</string>
+    <string name="feedback_playing_next">Следующим: %1$s</string>
+    <string name="feedback_added_tracks_to_queue">В очередь добавлено треков: %1$s</string>
+    <string name="swipe_to_queue_label">В очередь</string>
+    <string name="playlist_menu_title">Меню плейлиста</string>
+    <string name="playlist_add_all_to_queue">Добавить всё в очередь</string>
+    <string name="playlist_delete_confirm_title">Удалить плейлист?</string>
+    <string name="playlist_delete_confirm_body">Плейлист «%1$s» будет удалён с сервера без возможности восстановления.</string>
+    <string name="common_delete">Удалить</string>
+    <string name="sort_sheet_title">Сортировка альбомов</string>
+    <string name="queue_now_playing_label">Сейчас играет</string>
+    <string name="queue_up_next_label">Далее в очереди</string>
+    <string name="sleep_timer_subtitle">Автоматическая пауза воспроизведения</string>
 
     <!-- Settings & Enum Labels -->
     <string name="settings_title">Настройки</string>

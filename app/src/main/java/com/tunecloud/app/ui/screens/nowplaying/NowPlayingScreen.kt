@@ -20,6 +20,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,16 +61,15 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +77,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -119,10 +120,14 @@ import com.tunecloud.app.ui.components.HeartBurstButton
 import com.tunecloud.app.ui.components.LiquidAmbientBackground
 import com.tunecloud.app.ui.components.MorphingPlayPauseButton
 import com.tunecloud.app.ui.components.PlayerSeekBar
+import com.tunecloud.app.ui.components.TuneCloudSheetDragHandle
+import com.tunecloud.app.ui.components.TuneCloudSheetShape
+import com.tunecloud.app.ui.components.TuneCloudTextInputSheet
 import com.tunecloud.app.ui.components.formatDurationMs
 import com.tunecloud.app.ui.components.resolveArtistChoices
 import com.tunecloud.app.ui.theme.DynamicPlayerColors
 import com.tunecloud.app.ui.theme.LocalDesignSettings
+import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.absoluteValue
 
@@ -178,12 +183,47 @@ fun NowPlayingScreen(
     val queue = playback.queue.ifEmpty { listOf(song) }
     val safeIndex = playback.currentIndex.coerceIn(0, queue.lastIndex)
     val pagerState = rememberPagerState(initialPage = safeIndex, pageCount = { queue.size })
-    var lastProgrammaticPage by remember { mutableIntStateOf(safeIndex) }
+    val latestSafeIndex by rememberUpdatedState(safeIndex)
+    val latestQueueSize by rememberUpdatedState(queue.size)
+    var userInitiatedDrag by remember { mutableStateOf(false) }
 
-    // Keep pager smoothly in sync without fighting rapid Next/Prev spam
+    // Track genuine user finger drags on the cover pager so programmatic scrolls NEVER echo back or rewind
+    LaunchedEffect(pagerState) {
+        pagerState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                userInitiatedDrag = true
+            }
+        }
+    }
+
+    // Commit user swipes the instant a page crosses 50% (feels instant on rapid swipes, coalesced by PlayerController)
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                if (!userInitiatedDrag) return@collect
+                if (page != latestSafeIndex && page in 0 until latestQueueSize) {
+                    viewModel.playerController.skipToQueueIndex(page)
+                }
+            }
+    }
+
+    // Clear user-drag flag once scroll fully settles
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { scrolling ->
+                if (!scrolling) {
+                    userInitiatedDrag = false
+                }
+            }
+    }
+
+    // Keep pager smoothly in sync with Next/Prev button presses without fighting active user drags
     LaunchedEffect(safeIndex, queue.size) {
+        if (userInitiatedDrag && pagerState.isScrollInProgress) return@LaunchedEffect
         if (pagerState.currentPage != safeIndex && safeIndex in 0 until pagerState.pageCount) {
-            lastProgrammaticPage = safeIndex
+            userInitiatedDrag = false
             val distance = (pagerState.currentPage - safeIndex).absoluteValue
             if (distance > 1 || pagerState.isScrollInProgress) {
                 pagerState.scrollToPage(safeIndex)
@@ -197,18 +237,6 @@ fun NowPlayingScreen(
                 )
             }
         }
-    }
-
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.settledPage }
-            .distinctUntilChanged()
-            .collect { settled ->
-                if (settled == lastProgrammaticPage) return@collect
-                if (settled != playback.currentIndex && settled in queue.indices) {
-                    lastProgrammaticPage = settled
-                    viewModel.playerController.skipToQueueIndex(settled)
-                }
-            }
     }
 
     val progress = if (playback.durationMs > 0L) {
@@ -432,37 +460,19 @@ fun NowPlayingScreen(
             onDismiss = { showAddToPlaylist = false },
             onSelectPlaylist = { pl -> viewModel.addCurrentSongToPlaylist(pl.id) },
             onCreatePlaylist = { name -> viewModel.createPlaylistWithSongs(name, listOf(song)) },
+            coverUrlProvider = { viewModel.coverUrl(it, 200) },
         )
     }
 
     if (showSaveQueueDialog) {
-        val defaultQueueName = tr(R.string.queue_default_name)
-        var playlistName by remember { mutableStateOf(defaultQueueName) }
-        AlertDialog(
-            onDismissRequest = { showSaveQueueDialog = false },
-            title = { Text(tr(R.string.queue_save_dialog_title)) },
-            text = {
-                OutlinedTextField(
-                    value = playlistName,
-                    onValueChange = { playlistName = it },
-                    label = { Text(tr(R.string.queue_save_dialog_label)) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.createPlaylistWithSongs(playlistName, playback.queue)
-                        showSaveQueueDialog = false
-                    },
-                    enabled = playlistName.isNotBlank(),
-                ) { Text(tr(R.string.common_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSaveQueueDialog = false }) { Text(tr(R.string.common_cancel)) }
-            },
+        TuneCloudTextInputSheet(
+            title = tr(R.string.queue_save_dialog_title),
+            label = tr(R.string.queue_save_dialog_label),
+            initialValue = tr(R.string.queue_default_name),
+            confirmLabel = tr(R.string.common_save),
+            icon = Icons.Rounded.Save,
+            onConfirm = { name -> viewModel.createPlaylistWithSongs(name, playback.queue) },
+            onDismiss = { showSaveQueueDialog = false },
         )
     }
 }
@@ -979,7 +989,9 @@ private fun QueueBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        shape = TuneCloudSheetShape,
         containerColor = dynamicColors.surfaceContainer,
+        dragHandle = { TuneCloudSheetDragHandle() },
     ) {
         Column(
             modifier = Modifier
@@ -1160,47 +1172,116 @@ private fun SleepTimerSheet(
     onSelectMinutes: (Int?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val hairline = LocalHairlineBorder.current
+    val presets = listOf(10, 15, 30, 45, 60, 90)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = TuneCloudSheetShape,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        dragHandle = { TuneCloudSheetDragHandle() },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(tr(R.string.sleep_timer_title), style = MaterialTheme.typography.titleLarge)
-            if (remainingMs != null) {
-                Text(
-                    text = tr(R.string.sleep_timer_remaining, formatDurationMs(remainingMs)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            val presets = listOf(10, 15, 30, 45, 60)
-            presets.forEach { mins ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelectMinutes(mins) },
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = tr(R.string.sleep_timer_minutes, mins),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(16.dp),
+                        text = tr(R.string.sleep_timer_title),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    )
+                    Text(
+                        text = if (remainingMs != null) {
+                            tr(R.string.sleep_timer_remaining, formatDurationMs(remainingMs))
+                        } else {
+                            tr(R.string.sleep_timer_subtitle)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (remainingMs != null) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
             }
-            if (remainingMs != null) {
-                TextButton(
-                    onClick = { onSelectMinutes(null) },
-                    modifier = Modifier.align(Alignment.End),
-                ) {
-                    Text(tr(R.string.sleep_timer_disable))
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                presets.chunked(3).forEach { rowPresets ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        rowPresets.forEach { mins ->
+                            Surface(
+                                onClick = { onSelectMinutes(mins) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(0.8.dp, hairline),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(62.dp),
+                            ) {
+                                Column(
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "$mins",
+                                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = tr(R.string.sleep_timer_minutes, mins).removePrefix("$mins").trim(),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(16.dp))
+
+            if (remainingMs != null) {
+                Button(
+                    onClick = { onSelectMinutes(null) },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Text(tr(R.string.sleep_timer_disable), style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
     }
 }
