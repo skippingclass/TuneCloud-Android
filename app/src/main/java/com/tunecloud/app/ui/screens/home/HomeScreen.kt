@@ -167,19 +167,32 @@ class HomeViewModel @Inject constructor(
                     val allEmpty = recent.isEmpty() && newest.isEmpty() && random.isEmpty()
                     val firstError = if (allEmpty) newestDeferred.await().exceptionOrNull()?.message else null
 
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            isRefreshing = false,
-                            spotlightAlbum = spotlight,
-                            onRepeatAlbums = onRepeat,
-                            recentAlbums = recent,
-                            newestAlbums = newest,
-                            frequentAlbums = frequent,
-                            randomAlbums = random,
-                            starredAlbums = starred,
-                            error = firstError,
-                        )
+                    _uiState.update { prev ->
+                        val hadContent = prev.onRepeatAlbums.isNotEmpty() ||
+                            prev.recentAlbums.isNotEmpty() ||
+                            prev.newestAlbums.isNotEmpty() ||
+                            prev.randomAlbums.isNotEmpty()
+                        if (allEmpty && firstError != null && hadContent) {
+                            // Preserve previously loaded albums on a failed pull-to-refresh; show inline retry banner!
+                            prev.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                error = firstError,
+                            )
+                        } else {
+                            prev.copy(
+                                isLoading = false,
+                                isRefreshing = false,
+                                spotlightAlbum = spotlight,
+                                onRepeatAlbums = onRepeat,
+                                recentAlbums = recent,
+                                newestAlbums = newest,
+                                frequentAlbums = frequent,
+                                randomAlbums = random,
+                                starredAlbums = starred,
+                                error = firstError,
+                            )
+                        }
                     }
                 }
             } catch (e: Exception) {

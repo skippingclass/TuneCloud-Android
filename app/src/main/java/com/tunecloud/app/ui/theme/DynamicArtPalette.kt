@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
@@ -64,7 +65,8 @@ fun rememberDynamicPlayerColors(
                 val cacheKey = SubsonicUrlBuilder.coverCacheKey(coverArtId, 300)
                 val request = ImageRequest.Builder(context)
                     .data(coverArtUrl)
-                    .memoryCacheKey(cacheKey)
+                    // Do not write 96x96 palette bitmaps into Coil's shared 300px memory cache!
+                    .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCacheKey(cacheKey)
                     .size(96)
                     .allowHardware(false)

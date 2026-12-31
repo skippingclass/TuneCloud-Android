@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.tunecloud.app.data.api.SubsonicUrlBuilder
+import com.tunecloud.app.domain.model.ArtistRef
 import com.tunecloud.app.domain.model.AudioQuality
 import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.model.StreamQuality
@@ -26,6 +27,8 @@ object SongMediaMapper {
     private const val EXTRA_BIT_DEPTH = "tc_bit_depth"
     private const val EXTRA_CHANNELS = "tc_channels"
     private const val EXTRA_SIZE = "tc_size"
+    private const val EXTRA_ARTISTS_IDS = "tc_artists_ids"
+    private const val EXTRA_ARTISTS_NAMES = "tc_artists_names"
 
     fun toMediaItem(
         song: Song,
@@ -51,6 +54,10 @@ object SongMediaMapper {
             song.audioQuality.bitDepth?.let { putInt(EXTRA_BIT_DEPTH, it) }
             song.audioQuality.channelCount?.let { putInt(EXTRA_CHANNELS, it) }
             putLong(EXTRA_SIZE, song.audioQuality.sizeBytes)
+            if (song.artists.isNotEmpty()) {
+                putStringArrayList(EXTRA_ARTISTS_IDS, ArrayList(song.artists.map { it.id.orEmpty() }))
+                putStringArrayList(EXTRA_ARTISTS_NAMES, ArrayList(song.artists.map { it.name }))
+            }
         }
 
         val metadata = MediaMetadata.Builder()
@@ -74,11 +81,22 @@ object SongMediaMapper {
     fun fromMediaItem(item: MediaItem): Song {
         val meta = item.mediaMetadata
         val extras = meta.extras
+        val artistNames = extras?.getStringArrayList(EXTRA_ARTISTS_NAMES).orEmpty()
+        val artistIds = extras?.getStringArrayList(EXTRA_ARTISTS_IDS).orEmpty()
+        val restoredArtists = artistNames.mapIndexedNotNull { idx, name ->
+            val clean = name.trim()
+            if (clean.isEmpty()) null
+            else ArtistRef(
+                id = artistIds.getOrNull(idx)?.takeIf { it.isNotBlank() },
+                name = clean,
+            )
+        }
         return Song(
             id = extras?.getString(EXTRA_SONG_ID) ?: item.mediaId,
             title = meta.title?.toString().orEmpty(),
             artist = meta.artist?.toString().orEmpty(),
             artistId = extras?.getString(EXTRA_ARTIST_ID),
+            artists = restoredArtists,
             album = meta.albumTitle?.toString().orEmpty(),
             albumId = extras?.getString(EXTRA_ALBUM_ID),
             trackNumber = extras?.takeIf { it.containsKey(EXTRA_TRACK_NUM) }?.getInt(EXTRA_TRACK_NUM),

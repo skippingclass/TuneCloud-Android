@@ -368,7 +368,10 @@ fun NowPlayingScreen(
                             sharedTransitionScope = sharedTransitionScope,
                             animatedVisibilityScope = animatedVisibilityScope,
                             onCollapse = onCollapse,
-                            onAddToPlaylist = { showAddToPlaylist = true },
+                            onAddToPlaylist = {
+                                viewModel.refreshPlaylists()
+                                showAddToPlaylist = true
+                            },
                             onSeekFraction = { frac ->
                                 viewModel.playerController.seekToFraction(frac)
                             },
@@ -658,7 +661,7 @@ private fun EditorialArtworkPlayer(
                         pageSpacing = 14.dp,
                         modifier = Modifier.fillMaxWidth(),
                     ) { page ->
-                        val pageSong = queue[page]
+                        val pageSong = queue.getOrNull(page) ?: return@HorizontalPager
                         val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue
                         val pagerScale by animateFloatAsState(
                             targetValue = 1f - 0.07f * pageOffset.coerceIn(0f, 1f),
@@ -768,10 +771,12 @@ private fun EditorialArtworkPlayer(
                                     color = dynamicColors.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable(
-                                        enabled = song.artist.isNotBlank() || !song.artistId.isNullOrBlank(),
-                                        onClick = onTapArtists,
-                                    ),
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .clickable(
+                                            enabled = song.artist.isNotBlank() || !song.artistId.isNullOrBlank(),
+                                            onClick = onTapArtists,
+                                        ),
                                 )
                                 if (song.album.isNotBlank()) {
                                     Text(
@@ -780,9 +785,11 @@ private fun EditorialArtworkPlayer(
                                         color = dynamicColors.onSurfaceVariant.copy(alpha = 0.72f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.clickable(enabled = !song.albumId.isNullOrBlank()) {
-                                            song.albumId?.let(onOpenAlbum)
-                                        },
+                                        modifier = Modifier
+                                            .weight(1f, fill = false)
+                                            .clickable(enabled = !song.albumId.isNullOrBlank()) {
+                                                song.albumId?.let(onOpenAlbum)
+                                            },
                                     )
                                 }
                             }
@@ -1041,8 +1048,8 @@ private fun QueueBottomSheet(
     val latestCurrentIndex by rememberUpdatedState(currentIndex)
     val latestOnMoveItem by rememberUpdatedState(onMoveItem)
 
-    // Sync external queue changes into localEntries ONLY when not actively dragging
-    LaunchedEffect(queue) {
+    // Sync external queue changes into localEntries as soon as dragging finishes or queue changes
+    LaunchedEffect(queue, draggingUid) {
         if (draggingUid != null) return@LaunchedEffect
         val existingMatches = localEntries.size == queue.size &&
             localEntries.indices.all { i -> localEntries[i].song.id == queue[i].id }

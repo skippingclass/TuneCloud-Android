@@ -102,6 +102,7 @@ import com.tunecloud.app.ui.components.formatDurationSec
 import com.tunecloud.app.ui.theme.LocalDesignSettings
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -143,6 +144,11 @@ class LibraryViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(LibraryUiState())
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+
+    private var albumsJob: Job? = null
+    private var artistsJob: Job? = null
+    private var songsJob: Job? = null
+    private var playlistsJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -209,45 +215,107 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun loadAlbums(sort: AlbumListType = _uiState.value.albumSort) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+        albumsJob?.cancel()
+        albumsJob = viewModelScope.launch {
+            _uiState.update {
+                if (it.selectedTab == LibraryTab.ALBUMS) it.copy(isLoading = true, error = null) else it
+            }
             libraryRepository.getAlbumList(sort, size = 160).fold(
-                onSuccess = { list -> _uiState.update { it.copy(albums = list, isLoading = false) } },
-                onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
+                onSuccess = { list ->
+                    _uiState.update {
+                        it.copy(
+                            albums = list,
+                            isLoading = if (it.selectedTab == LibraryTab.ALBUMS) false else it.isLoading,
+                            error = if (it.selectedTab == LibraryTab.ALBUMS) null else it.error,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        if (it.selectedTab == LibraryTab.ALBUMS) it.copy(isLoading = false, error = e.message) else it
+                    }
+                },
             )
         }
     }
 
     fun loadArtists() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+        artistsJob?.cancel()
+        artistsJob = viewModelScope.launch {
+            _uiState.update {
+                if (it.selectedTab == LibraryTab.ARTISTS) it.copy(isLoading = true, error = null) else it
+            }
             libraryRepository.getArtists().fold(
-                onSuccess = { list -> _uiState.update { it.copy(artists = list, isLoading = false) } },
-                onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
+                onSuccess = { list ->
+                    _uiState.update {
+                        it.copy(
+                            artists = list,
+                            isLoading = if (it.selectedTab == LibraryTab.ARTISTS) false else it.isLoading,
+                            error = if (it.selectedTab == LibraryTab.ARTISTS) null else it.error,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        if (it.selectedTab == LibraryTab.ARTISTS) it.copy(isLoading = false, error = e.message) else it
+                    }
+                },
             )
         }
     }
 
     fun loadSongs(starredOnly: Boolean = _uiState.value.showStarredSongsOnly) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+        songsJob?.cancel()
+        songsJob = viewModelScope.launch {
+            _uiState.update {
+                if (it.selectedTab == LibraryTab.SONGS) it.copy(isLoading = true, error = null) else it
+            }
             val result = if (starredOnly) {
                 libraryRepository.getStarred().map { it.songs }
             } else {
                 libraryRepository.getRandomSongs(size = 80)
             }
             result.fold(
-                onSuccess = { list -> _uiState.update { it.copy(songs = list, isLoading = false) } },
-                onFailure = { e -> _uiState.update { it.copy(isLoading = false, error = e.message) } },
+                onSuccess = { list ->
+                    _uiState.update {
+                        it.copy(
+                            songs = list,
+                            isLoading = if (it.selectedTab == LibraryTab.SONGS) false else it.isLoading,
+                            error = if (it.selectedTab == LibraryTab.SONGS) null else it.error,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        if (it.selectedTab == LibraryTab.SONGS) it.copy(isLoading = false, error = e.message) else it
+                    }
+                },
             )
         }
     }
 
     fun loadPlaylists() {
-        viewModelScope.launch {
-            libraryRepository.getPlaylists().onSuccess { list ->
-                _uiState.update { it.copy(playlists = list) }
+        playlistsJob?.cancel()
+        playlistsJob = viewModelScope.launch {
+            if (_uiState.value.selectedTab == LibraryTab.PLAYLISTS) {
+                _uiState.update { it.copy(isLoading = true, error = null) }
             }
+            libraryRepository.getPlaylists().fold(
+                onSuccess = { list ->
+                    _uiState.update {
+                        it.copy(
+                            playlists = list,
+                            isLoading = if (it.selectedTab == LibraryTab.PLAYLISTS) false else it.isLoading,
+                            error = if (it.selectedTab == LibraryTab.PLAYLISTS) null else it.error,
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    _uiState.update {
+                        if (it.selectedTab == LibraryTab.PLAYLISTS) it.copy(isLoading = false, error = e.message) else it
+                    }
+                },
+            )
         }
     }
 
@@ -317,7 +385,13 @@ class LibraryViewModel @Inject constructor(
         }
         playerController.updateSongStarState(song.id, next)
         viewModelScope.launch {
-            libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            val result = libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            if (result.isFailure) {
+                _uiState.update { st ->
+                    st.copy(songs = st.songs.map { if (it.id == song.id) it.copy(starred = song.starred) else it })
+                }
+                playerController.updateSongStarState(song.id, song.starred)
+            }
         }
     }
 }
@@ -336,7 +410,7 @@ fun LibraryScreen(
     val hairline = LocalHairlineBorder.current
     val designSettings = LocalDesignSettings.current
 
-    var activeSongMenu by remember { mutableStateOf<Song?>(null) }
+    var activeSongMenuId by remember { mutableStateOf<String?>(null) }
     var songForPlaylistDialog by remember { mutableStateOf<Song?>(null) }
     var activePlaylistMenu by remember { mutableStateOf<Playlist?>(null) }
     var playlistToRename by remember { mutableStateOf<Playlist?>(null) }
@@ -702,7 +776,7 @@ fun LibraryScreen(
                                                     source = PlaybackSource(PlaybackSourceType.LIBRARY, ""),
                                                 )
                                             },
-                                            onMoreClick = { activeSongMenu = song },
+                                            onMoreClick = { activeSongMenuId = song.id },
                                             onToggleStar = { viewModel.toggleSongStar(song) },
                                             onSwipeToQueue = { viewModel.playerController.playNext(song) },
                                             showDivider = index < filteredSongs.lastIndex,
@@ -822,15 +896,18 @@ fun LibraryScreen(
         }
     }
 
-    activeSongMenu?.let { song ->
+    activeSongMenuId?.let { id -> state.songs.firstOrNull { it.id == id } }?.let { song ->
         SongActionsBottomSheet(
             song = song,
             coverUrl = viewModel.coverUrl(song.coverArtId, 240),
-            onDismiss = { activeSongMenu = null },
+            onDismiss = { activeSongMenuId = null },
             onPlayNext = { viewModel.playerController.playNext(song) },
             onAddToQueue = { viewModel.playerController.addToQueue(song) },
             onToggleStar = { viewModel.toggleSongStar(song) },
-            onAddToPlaylist = { songForPlaylistDialog = song },
+            onAddToPlaylist = {
+                viewModel.loadPlaylists()
+                songForPlaylistDialog = song
+            },
             onOpenAlbum = song.albumId?.let { id -> { onOpenAlbum(id) } },
             onOpenArtist = song.artistId?.let { id -> { onOpenArtist(id) } },
         )

@@ -165,6 +165,10 @@ internal fun rememberSmoothPositionMs(
 
     LaunchedEffect(isPlaying, songId, highFrequency) {
         if (!isPlaying || !highFrequency) return@LaunchedEffect
+        // Reset wall-clock anchor on Resume so paused time is NEVER added to elapsedMs!
+        anchor.anchorPosMs = anchor.lastReportedPosMs
+        anchor.anchorNanos = System.nanoTime()
+        smoothState.longValue = anchor.anchorPosMs
         while (true) {
             withFrameNanos { frameTime ->
                 val elapsedMs = ((frameTime - anchor.anchorNanos) / 1_000_000L).coerceAtLeast(0L)

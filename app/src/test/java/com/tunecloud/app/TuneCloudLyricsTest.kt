@@ -142,4 +142,30 @@ class TuneCloudLyricsTest {
         assertEquals("20", protected[0].id)
         assertEquals("Kali Uchis", protected[1].name)
     }
+
+    @Test
+    fun `keeps syllable substring indices aligned when first syllable has leading whitespace`() {
+        val dto = TuneCloudLyricsResponse(
+            synced = true,
+            type = "syllable",
+            source = "spicy",
+            richLines = listOf(
+                TuneCloudRichLineDto(
+                    startMs = 1_000.0,
+                    endMs = 2_500.0,
+                    syllables = listOf(
+                        TuneCloudSyllableDto(text = "  Hello", startMs = 1_000.0, endMs = 1_500.0, partOfWord = false),
+                        TuneCloudSyllableDto(text = "world  ", startMs = 1_600.0, endMs = 2_400.0, partOfWord = false),
+                    ),
+                )
+            ),
+        )
+
+        val synced = TuneCloudLyricsMapper.toDomain(dto, durationSeconds = 60) as Lyrics.Synced
+        val line = synced.lines.first()
+        assertEquals("Hello world", line.text)
+        assertEquals(2, line.syllables.size)
+        assertEquals("Hello", line.text.substring(line.syllables[0].startIndex, line.syllables[0].endIndex))
+        assertEquals("world", line.text.substring(line.syllables[1].startIndex, line.syllables[1].endIndex))
+    }
 }

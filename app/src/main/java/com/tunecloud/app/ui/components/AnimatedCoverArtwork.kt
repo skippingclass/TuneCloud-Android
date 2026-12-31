@@ -44,6 +44,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import com.tunecloud.app.domain.model.MotionCoverInfo
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -68,6 +69,31 @@ private data class PreparedMotionVideo(
  * resolves the local file synchronously on frame 0 with zero IO hop.
  */
 private val preparedMotionMemoryCache = ConcurrentHashMap<String, PreparedMotionVideo>()
+private val inFlightMotionDownloads = ConcurrentHashMap<String, CompletableDeferred<PreparedMotionVideo?>>()
+
+/**
+ * Releases the warm motion ExoPlayer immediately (e.g. when MainActivity hits ON_STOP).
+ */
+@OptIn(UnstableApi::class)
+fun releaseWarmMotionCoverPlayer() {
+    WarmMotionPlayerPool.releasePooledNow()
+}
+
+fun getMotionCoverCacheSizeBytes(context: Context): Long {
+    val dir = File(context.cacheDir, "motion_covers")
+    if (!dir.exists()) return 0L
+    return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+}
+
+@OptIn(UnstableApi::class)
+fun clearMotionCoverCache(context: Context) {
+    WarmMotionPlayerPool.releasePooledNow()
+    preparedMotionMemoryCache.clear()
+    val dir = File(context.cacheDir, "motion_covers")
+    if (dir.exists()) {
+        runCatching { dir.deleteRecursively() }
+    }
+}
 
 /**
  * Keeps the most recently used motion-cover [ExoPlayer] warm (paused, surface detached) across
@@ -207,7 +233,7 @@ private object WarmMotionPlayerPool {
 suspend fun prefetchMotionCoverMp4(context: Context, motionCover: MotionCoverInfo) {
     if (preparedMotionMemoryCache[motionCover.videoUrl]?.file?.exists() == true) return
     withContext(Dispatchers.IO) {
-        downloadAndNormalizeMotionMp4(context.applicationContext, motionCover)?.let { prepared ->
+        downloadAndNormalizeMotionMp4Deduped(context.applicationContext, motionCover)?.let { prepared ->
             if (prepared.file.exists() && prepared.file.length() > 0L) {
                 preparedMotionMemoryCache[motionCover.videoUrl] = prepared
             }
@@ -314,7 +340,7 @@ private fun MotionVideoOverlay(
         failed = false
         onPlaybackReset()
         val prepared = withContext(Dispatchers.IO) {
-            downloadAndNormalizeMotionMp4(context.applicationContext, motionCover)
+            downloadAndNormalizeMotionMp4Deduped(context.applicationContext, motionCover)
         }
         if (prepared != null && prepared.file.exists() && prepared.file.length() > 0L) {
             preparedMotionMemoryCache[motionCover.videoUrl] = prepared
@@ -444,33 +470,47 @@ private fun MotionVideoOverlay(
         }
     }
 
-    var lastTransformKey by remember(file.absolutePath) { mutableStateOf("") }
+    class TextureHolder(
+        var player: ExoPlayer,
+        var videoW: Int,
+        var videoH: Int,
+        var lastKey: String = "",
+    )
 
     AndroidView(
         factory = { ctx ->
             TextureView(ctx).apply {
                 isOpaque = true
-                tag = exoPlayer
+                val holder = TextureHolder(exoPlayer, videoWidth, videoHeight)
+                tag = holder
                 exoPlayer.setVideoTextureView(this)
                 addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                     val tv = v as TextureView
-                    val key = "${tv.width}x${tv.height}_${videoWidth}x${videoHeight}"
-                    if (key != lastTransformKey && tv.width > 0 && tv.height > 0 && videoWidth > 0 && videoHeight > 0) {
-                        lastTransformKey = key
-                        applyCenterCropTransform(tv, videoWidth, videoHeight)
+                    val h = tv.tag as? TextureHolder ?: return@addOnLayoutChangeListener
+                    val key = "${tv.width}x${tv.height}_${h.videoW}x${h.videoH}"
+                    if (key != h.lastKey && tv.width > 0 && tv.height > 0 && h.videoW > 0 && h.videoH > 0) {
+                        h.lastKey = key
+                        applyCenterCropTransform(tv, h.videoW, h.videoH)
                     }
                 }
             }
         },
         update = { textureView ->
-            if (textureView.tag !== exoPlayer) {
-                textureView.tag = exoPlayer
+            val holder = (textureView.tag as? TextureHolder) ?: TextureHolder(exoPlayer, videoWidth, videoHeight).also {
+                textureView.tag = it
                 exoPlayer.setVideoTextureView(textureView)
             }
-            val key = "${textureView.width}x${textureView.height}_${videoWidth}x${videoHeight}"
-            if (key != lastTransformKey && textureView.width > 0 && textureView.height > 0 && videoWidth > 0 && videoHeight > 0) {
-                lastTransformKey = key
-                applyCenterCropTransform(textureView, videoWidth, videoHeight)
+            if (holder.player !== exoPlayer) {
+                holder.player = exoPlayer
+                holder.lastKey = ""
+                exoPlayer.setVideoTextureView(textureView)
+            }
+            holder.videoW = videoWidth
+            holder.videoH = videoHeight
+            val key = "${textureView.width}x${textureView.height}_${holder.videoW}x${holder.videoH}"
+            if (key != holder.lastKey && textureView.width > 0 && textureView.height > 0 && holder.videoW > 0 && holder.videoH > 0) {
+                holder.lastKey = key
+                applyCenterCropTransform(textureView, holder.videoW, holder.videoH)
             }
         },
         modifier = modifier,
@@ -512,6 +552,28 @@ private fun buildStandalonePlayer(context: Context, video: PreparedMotionVideo):
         }
 }
 
+private suspend fun downloadAndNormalizeMotionMp4Deduped(
+    context: Context,
+    motionCover: MotionCoverInfo,
+): PreparedMotionVideo? {
+    val key = sha1Hex(motionCover.videoUrl)
+    val fresh = CompletableDeferred<PreparedMotionVideo?>()
+    val existing = inFlightMotionDownloads.putIfAbsent(key, fresh)
+    if (existing != null) {
+        return existing.await()
+    }
+    return try {
+        val result = downloadAndNormalizeMotionMp4(context, motionCover)
+        fresh.complete(result)
+        result
+    } catch (t: Throwable) {
+        fresh.complete(null)
+        null
+    } finally {
+        inFlightMotionDownloads.remove(key, fresh)
+    }
+}
+
 private fun downloadAndNormalizeMotionMp4(
     context: Context,
     motionCover: MotionCoverInfo,
@@ -525,10 +587,20 @@ private fun downloadAndNormalizeMotionMp4(
         return PreparedMotionVideo(file = cleanTarget, fallbackClipStartMs = 0L)
     }
 
+    val fallbackTarget = File(dir, "${CACHE_VERSION_PREFIX}${key}_raw.mp4")
+    if (fallbackTarget.exists() && fallbackTarget.length() > 1024L) {
+        fallbackTarget.setLastModified(System.currentTimeMillis())
+        return PreparedMotionVideo(
+            file = fallbackTarget,
+            fallbackClipStartMs = detectFirstVideoSampleMs(fallbackTarget),
+        )
+    }
+
     runCatching { File(dir, "$key.mp4").takeIf { it.exists() }?.delete() }
 
-    val rawTemp = File(dir, "$key.raw.tmp")
-    val muxTemp = File(dir, "${CACHE_VERSION_PREFIX}$key.mux.tmp")
+    val uniqueSuffix = System.nanoTime()
+    val rawTemp = File(dir, "${key}_$uniqueSuffix.raw.tmp")
+    val muxTemp = File(dir, "${CACHE_VERSION_PREFIX}${key}_$uniqueSuffix.mux.tmp")
 
     return runCatching {
         val conn = (URL(motionCover.videoUrl).openConnection() as HttpURLConnection).apply {

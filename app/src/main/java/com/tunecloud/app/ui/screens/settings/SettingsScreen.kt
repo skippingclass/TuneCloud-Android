@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -51,6 +52,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,6 +70,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import coil3.ImageLoader
+import com.tunecloud.app.data.update.AppUpdateManager
+import com.tunecloud.app.data.update.AppUpdateState
 import com.tunecloud.app.domain.model.AppFontStyle
 import com.tunecloud.app.domain.model.NavBarStyle
 import com.tunecloud.app.domain.model.NowPlayingStyle
@@ -84,7 +88,9 @@ import com.tunecloud.app.domain.repository.SettingsRepository
 import com.tunecloud.app.player.AudioCacheManager
 import com.tunecloud.app.player.PlayerController
 import com.tunecloud.app.ui.components.EditConnectionBottomSheet
+import com.tunecloud.app.ui.components.clearMotionCoverCache
 import com.tunecloud.app.ui.components.formatBytes
+import com.tunecloud.app.ui.components.getMotionCoverCacheSizeBytes
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -117,6 +123,7 @@ class SettingsViewModel @Inject constructor(
     private val audioCacheManager: AudioCacheManager,
     private val imageLoader: ImageLoader,
     private val playerController: PlayerController,
+    val updateManager: AppUpdateManager,
 ) : ViewModel() {
 
     private fun res() = localizedResourcesFor(appContext, _uiState.value.settings.appLanguage)
@@ -167,6 +174,7 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             imageLoader.memoryCache?.clear()
             imageLoader.diskCache?.clear()
+            clearMotionCoverCache(appContext)
             refreshCacheSizes()
             _uiState.update { it.copy(statusMessage = res().getString(R.string.settings_status_images_cleared)) }
         }
@@ -245,7 +253,7 @@ class SettingsViewModel @Inject constructor(
     private fun refreshCacheSizes() {
         viewModelScope.launch(Dispatchers.IO) {
             val audioBytes = audioCacheManager.getCacheSizeBytes()
-            val imageBytes = imageLoader.diskCache?.size ?: 0L
+            val imageBytes = (imageLoader.diskCache?.size ?: 0L) + getMotionCoverCacheSizeBytes(appContext)
             _uiState.update { it.copy(audioCacheBytes = audioBytes, imageCacheBytes = imageBytes) }
         }
     }
@@ -286,6 +294,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateManager.state.collectAsStateWithLifecycle()
     val s = state.settings
     var showEditConnectionSheet by remember { mutableStateOf(false) }
 
@@ -558,17 +567,23 @@ fun SettingsScreen(
 
         // Cache management
         item {
+            var sliderMb by remember(s.audioCacheMaxMb) { mutableFloatStateOf(s.audioCacheMaxMb.toFloat()) }
+            val snappedMb = ((sliderMb / 64f).roundToInt() * 64).coerceIn(128, 2048)
+
             SettingsCard(
                 title = tr(R.string.settings_section_cache),
                 icon = Icons.Rounded.CleaningServices,
             ) {
                 Text(
-                    text = tr(R.string.settings_audio_cache_limit, s.audioCacheMaxMb),
+                    text = tr(R.string.settings_audio_cache_limit, snappedMb),
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Slider(
-                    value = s.audioCacheMaxMb.toFloat(),
-                    onValueChange = { viewModel.setAudioCacheMaxMb((it / 64f).roundToInt() * 64) },
+                    value = sliderMb,
+                    onValueChange = { sliderMb = it },
+                    onValueChangeFinished = {
+                        viewModel.setAudioCacheMaxMb(snappedMb)
+                    },
                     valueRange = 128f..2048f,
                 )
                 Spacer(Modifier.height(6.dp))
@@ -654,6 +669,74 @@ fun SettingsScreen(
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(tr(R.string.settings_logout))
+                }
+            }
+        }
+
+        // App Updates (GitHub Releases OTA)
+        item {
+            SettingsCard(
+                title = tr(R.string.update_section_title),
+                icon = Icons.Rounded.SystemUpdate,
+            ) {
+                Text(
+                    text = tr(R.string.update_current_version, viewModel.updateManager.currentVersionDisplay),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                val statusHint = when (val st = updateState) {
+                    is AppUpdateState.Checking -> tr(R.string.update_checking)
+                    is AppUpdateState.UpToDate -> tr(R.string.update_up_to_date)
+                    is AppUpdateState.Available -> "${tr(R.string.update_available_title)} · ${st.release.tagName}"
+                    is AppUpdateState.ReadyToInstall -> "${tr(R.string.update_install_now)} · ${st.release.tagName}"
+                    is AppUpdateState.Downloading -> "${(st.progress * 100).toInt()}%"
+                    is AppUpdateState.Error -> st.message
+                    AppUpdateState.Idle -> null
+                }
+                if (statusHint != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = statusHint,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (updateState is AppUpdateState.Error) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(
+                    onClick = {
+                        when (updateState) {
+                            is AppUpdateState.Available,
+                            is AppUpdateState.Downloading,
+                            is AppUpdateState.ReadyToInstall -> viewModel.updateManager.openUpdateSheet()
+                            else -> viewModel.updateManager.checkForUpdates(manual = true)
+                        }
+                    },
+                    enabled = updateState !is AppUpdateState.Checking,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (updateState is AppUpdateState.Checking) {
+                        LoadingIndicator(
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr(R.string.update_checking))
+                    } else {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = when (updateState) {
+                                is AppUpdateState.Available,
+                                is AppUpdateState.Downloading,
+                                is AppUpdateState.ReadyToInstall -> tr(R.string.update_available_title)
+                                else -> tr(R.string.update_check_now)
+                            }
+                        )
+                    }
                 }
             }
         }

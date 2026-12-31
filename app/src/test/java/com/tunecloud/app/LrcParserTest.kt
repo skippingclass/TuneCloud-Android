@@ -41,4 +41,24 @@ class LrcParserTest {
     fun `returns Empty for blank text`() {
         assertEquals(Lyrics.Empty, LrcParser.parse("   \n "))
     }
+
+    @Test
+    fun `extends trailing enhanced LRC syllable end time to next line start`() {
+        val lrc = """
+            [00:10.00]<00:10.00>Hello <00:10.50>world
+            [00:13.00]Next line
+        """.trimIndent()
+
+        val parsed = LrcParser.parse(lrc)
+        assertTrue(parsed is Lyrics.Synced)
+        val lines = (parsed as Lyrics.Synced).lines
+        assertEquals(2, lines.size)
+        val firstLine = lines[0]
+        assertEquals(2, firstLine.syllables.size)
+        assertEquals(10_500L, firstLine.syllables[0].endMs)
+        // Trailing syllable had no explicit closing tag, so it extends to next line's startMs (13_000L)
+        assertEquals(10_500L, firstLine.syllables[1].startMs)
+        assertEquals(13_000L, firstLine.syllables[1].endMs)
+        assertEquals(13_000L, firstLine.endMs)
+    }
 }

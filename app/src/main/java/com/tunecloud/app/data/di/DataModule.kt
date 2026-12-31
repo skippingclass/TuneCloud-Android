@@ -91,6 +91,23 @@ object DataModule {
         return builder.build()
     }
 
+    /**
+     * Dedicated OkHttp client for Media3 audio streaming:
+     * - Infinite read timeout so paused / full-buffer ExoPlayer streams over Tailscale / VPN / live transcode
+     *   are NEVER killed by OkHttp's 30s idle read timeout.
+     * - HTTP/2 ping keepalive + retry on connection failure for seamless Wi-Fi <-> LTE <-> Tailscale handovers.
+     */
+    @Provides
+    @Singleton
+    @Named("stream")
+    fun provideStreamOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .pingInterval(20, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
     @Provides
     @Singleton
     fun provideRetrofit(okHttpClient: OkHttpClient, json: Json): Retrofit {

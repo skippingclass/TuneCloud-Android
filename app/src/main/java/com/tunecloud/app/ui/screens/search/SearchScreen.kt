@@ -72,12 +72,17 @@ import com.tunecloud.app.ui.components.SongListRow
 import com.tunecloud.app.ui.theme.LocalHairlineBorder
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -108,6 +113,7 @@ class SearchViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val queryFlow = MutableStateFlow("")
+    private val retryTrigger = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val _uiState = MutableStateFlow(SearchUiState())
     val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
 
@@ -117,15 +123,22 @@ class SearchViewModel @Inject constructor(
                 _uiState.update { it.copy(history = history) }
             }
         }
+        refreshPlaylists()
         viewModelScope.launch {
-            libraryRepository.getPlaylists().onSuccess { pls ->
-                _uiState.update { it.copy(playlists = pls) }
-            }
+            authRepository.serverConfig
+                .filterNotNull()
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    refreshPlaylists()
+                    if (_uiState.value.query.isNotBlank()) retrySearch()
+                }
         }
         viewModelScope.launch {
-            queryFlow
-                .debounce(280L)
-                .distinctUntilChanged()
+            combine(
+                queryFlow.debounce(280L).distinctUntilChanged(),
+                retryTrigger.onStart { emit(Unit) },
+            ) { q, _ -> q }
                 .collectLatest { q ->
                     if (q.isBlank()) {
                         _uiState.update { it.copy(results = SearchResults(), isSearching = false, error = null) }
@@ -133,6 +146,14 @@ class SearchViewModel @Inject constructor(
                         performSearch(q)
                     }
                 }
+        }
+    }
+
+    fun refreshPlaylists() {
+        viewModelScope.launch {
+            libraryRepository.getPlaylists().onSuccess { pls ->
+                _uiState.update { it.copy(playlists = pls) }
+            }
         }
     }
 
@@ -150,9 +171,8 @@ class SearchViewModel @Inject constructor(
     fun selectHistoryQuery(q: String) = onQueryChange(q)
 
     fun retrySearch() {
-        val q = _uiState.value.query
-        if (q.isNotBlank()) {
-            viewModelScope.launch { performSearch(q) }
+        if (_uiState.value.query.isNotBlank()) {
+            retryTrigger.tryEmit(Unit)
         }
     }
 
@@ -171,12 +191,26 @@ class SearchViewModel @Inject constructor(
         }
         playerController.updateSongStarState(song.id, next)
         viewModelScope.launch {
-            libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            val res = libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            if (res.isFailure) {
+                _uiState.update { st ->
+                    st.copy(
+                        results = st.results.copy(
+                            songs = st.results.songs.map { if (it.id == song.id) it.copy(starred = song.starred) else it }
+                        )
+                    )
+                }
+                playerController.updateSongStarState(song.id, song.starred)
+            }
         }
     }
 
     fun addSongToPlaylist(playlistId: String, songId: String) {
-        viewModelScope.launch { libraryRepository.addSongsToPlaylist(playlistId, listOf(songId)) }
+        viewModelScope.launch {
+            libraryRepository.addSongsToPlaylist(playlistId, listOf(songId)).onSuccess {
+                refreshPlaylists()
+            }
+        }
     }
 
     fun createPlaylistWithSong(name: String, songId: String) {
@@ -217,7 +251,7 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playbackState by viewModel.playerController.state.collectAsStateWithLifecycle()
     val hairline = LocalHairlineBorder.current
-    var activeSongMenu by remember { mutableStateOf<Song?>(null) }
+    var activeSongMenuId by remember { mutableStateOf<String?>(null) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -473,7 +507,7 @@ fun SearchScreen(
                                         ),
                                     )
                                 },
-                                onMoreClick = { activeSongMenu = song },
+                                onMoreClick = { activeSongMenuId = song.id },
                                 onToggleStar = { viewModel.toggleSongStar(song) },
                                 onSwipeToQueue = { viewModel.playerController.playNext(song) },
                                 modifier = Modifier.padding(horizontal = 14.dp),
@@ -485,15 +519,18 @@ fun SearchScreen(
         }
     }
 
-    activeSongMenu?.let { song ->
+    activeSongMenuId?.let { id -> state.results.songs.firstOrNull { it.id == id } }?.let { song ->
         SongActionsBottomSheet(
             song = song,
             coverUrl = viewModel.coverUrl(song.coverArtId, 240),
-            onDismiss = { activeSongMenu = null },
+            onDismiss = { activeSongMenuId = null },
             onPlayNext = { viewModel.playerController.playNext(song) },
             onAddToQueue = { viewModel.playerController.addToQueue(song) },
             onToggleStar = { viewModel.toggleSongStar(song) },
-            onAddToPlaylist = { songForPlaylist = song },
+            onAddToPlaylist = {
+                viewModel.refreshPlaylists()
+                songForPlaylist = song
+            },
             onOpenAlbum = song.albumId?.let { id -> { onOpenAlbum(id) } },
             onOpenArtist = song.artistId?.let { id -> { onOpenArtist(id) } },
         )

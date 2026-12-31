@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
@@ -78,14 +79,16 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.tunecloud.app.domain.model.ServerConfig
 import com.tunecloud.app.R
+import com.tunecloud.app.data.update.AppUpdateManager
+import com.tunecloud.app.domain.model.ServerConfig
 import com.tunecloud.app.domain.model.UserSettings
 import com.tunecloud.app.ui.theme.tr
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.SettingsRepository
 import com.tunecloud.app.player.PlaybackUiState
 import com.tunecloud.app.player.PlayerController
+import com.tunecloud.app.ui.components.AppUpdateBottomSheet
 import com.tunecloud.app.ui.components.EditConnectionBottomSheet
 import com.tunecloud.app.ui.components.ExpressiveLoader
 import com.tunecloud.app.ui.screens.detail.AlbumDetailScreen
@@ -143,6 +146,7 @@ class AppRootViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     settingsRepository: SettingsRepository,
     val playerController: PlayerController,
+    val updateManager: AppUpdateManager,
 ) : ViewModel() {
 
     val authState: StateFlow<AuthState> = authRepository.serverConfig
@@ -194,12 +198,18 @@ class AppRootViewModel @Inject constructor(
 
 @Composable
 fun TuneCloudApp(
-    initialOpenNowPlaying: Boolean = false,
+    openNowPlayingSignal: Int = 0,
     rootViewModel: AppRootViewModel = hiltViewModel(),
 ) {
     val authState by rootViewModel.authState.collectAsStateWithLifecycle()
     val settings by rootViewModel.settings.collectAsStateWithLifecycle()
     val playbackState by rootViewModel.playerController.state.collectAsStateWithLifecycle()
+    val updateState by rootViewModel.updateManager.state.collectAsStateWithLifecycle()
+    val showUpdateSheet by rootViewModel.updateManager.sheetVisible.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        rootViewModel.updateManager.checkForUpdatesIfNeeded()
+    }
 
     val currentSong = playbackState.currentSong
     val dynamicColors = rememberDynamicPlayerColors(
@@ -232,7 +242,7 @@ fun TuneCloudApp(
 
                 is AuthState.Authenticated -> {
                     AuthenticatedAppShell(
-                        initialOpenNowPlaying = initialOpenNowPlaying,
+                        openNowPlayingSignal = openNowPlayingSignal,
                         rootViewModel = rootViewModel,
                         settings = settings,
                         playbackState = playbackState,
@@ -241,12 +251,25 @@ fun TuneCloudApp(
                 }
             }
         }
+
+        if (showUpdateSheet) {
+            AppUpdateBottomSheet(
+                currentVersion = rootViewModel.updateManager.currentVersionDisplay,
+                updateState = updateState,
+                onDownload = { rootViewModel.updateManager.downloadRelease(it) },
+                onCancelDownload = { rootViewModel.updateManager.cancelDownload() },
+                onInstall = { rootViewModel.updateManager.launchApkInstaller(it) },
+                onSkipVersion = { rootViewModel.updateManager.skipRelease(it) },
+                onOpenGitHub = { rootViewModel.updateManager.openReleasePageInBrowser(it) },
+                onDismiss = { rootViewModel.updateManager.dismissSheet() },
+            )
+        }
     }
 }
 
 @Composable
 private fun AuthenticatedAppShell(
-    initialOpenNowPlaying: Boolean,
+    openNowPlayingSignal: Int,
     rootViewModel: AppRootViewModel,
     settings: UserSettings,
     playbackState: PlaybackUiState,
@@ -255,11 +278,14 @@ private fun AuthenticatedAppShell(
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val appResources = LocalAppResources.current
+    val latestResources by rememberUpdatedState(appResources)
     val currentServerConfig by rootViewModel.currentServerConfig.collectAsStateWithLifecycle()
     val isUpdatingConnection by rootViewModel.isUpdatingConnection.collectAsStateWithLifecycle()
     val connectionEditError by rootViewModel.connectionEditError.collectAsStateWithLifecycle()
     var showEditConnectionSheet by remember { mutableStateOf(false) }
-    var nowPlayingExpanded by remember { mutableStateOf(initialOpenNowPlaying) }
+    var pendingOpenNowPlaying by remember { mutableStateOf(openNowPlayingSignal > 0) }
+    var nowPlayingExpanded by remember { mutableStateOf(false) }
+    var hadActiveSong by remember { mutableStateOf(false) }
     var activeToastText by remember { mutableStateOf<String?>(null) }
     var toastSeq by remember { mutableStateOf(0) }
 
@@ -270,12 +296,37 @@ private fun AuthenticatedAppShell(
 
     val currentSong = playbackState.currentSong
 
+    // Handle notification tap on both cold start (waits for MediaController) and warm start (onNewIntent)
+    LaunchedEffect(openNowPlayingSignal) {
+        if (openNowPlayingSignal > 0) {
+            if (currentSong != null) {
+                nowPlayingExpanded = true
+                pendingOpenNowPlaying = false
+            } else {
+                pendingOpenNowPlaying = true
+            }
+        }
+    }
+
+    LaunchedEffect(currentSong != null, pendingOpenNowPlaying) {
+        if (currentSong != null) {
+            hadActiveSong = true
+            if (pendingOpenNowPlaying) {
+                nowPlayingExpanded = true
+                pendingOpenNowPlaying = false
+            }
+        } else if (hadActiveSong && nowPlayingExpanded) {
+            nowPlayingExpanded = false
+            hadActiveSong = false
+        }
+    }
+
     LaunchedEffect(Unit) {
         rootViewModel.playerController.notices.collect { notice ->
             activeToastText = if (notice.arg != null) {
-                appResources.getString(notice.messageResId, notice.arg)
+                latestResources.getString(notice.messageResId, notice.arg)
             } else {
-                appResources.getString(notice.messageResId)
+                latestResources.getString(notice.messageResId)
             }
             toastSeq++
         }
@@ -292,12 +343,6 @@ private fun AuthenticatedAppShell(
         playbackState.errorMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             rootViewModel.playerController.clearError()
-        }
-    }
-
-    LaunchedEffect(currentSong == null) {
-        if (currentSong == null && nowPlayingExpanded) {
-            nowPlayingExpanded = false
         }
     }
 

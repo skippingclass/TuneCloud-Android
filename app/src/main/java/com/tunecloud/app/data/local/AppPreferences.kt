@@ -55,6 +55,7 @@ class AppPreferences @Inject constructor(
         val LYRICS_PREVIEW_CARD = booleanPreferencesKey("design_lyrics_preview_card")
         val ANIMATED_COVERS = booleanPreferencesKey("design_animated_covers")
         val APP_LANGUAGE = stringPreferencesKey("app_language")
+        val SKIPPED_UPDATE_TAG = stringPreferencesKey("skipped_update_tag")
     }
 
     val serverConfig: Flow<ServerConfig?> = context.dataStore.data.map { prefs ->
@@ -175,6 +176,16 @@ class AppPreferences @Inject constructor(
 
     suspend fun setAppLanguage(language: AppLanguage) {
         context.dataStore.edit { it[Keys.APP_LANGUAGE] = language.name }
+    }
+
+    suspend fun getSkippedUpdateTag(): String? =
+        context.dataStore.data.first()[Keys.SKIPPED_UPDATE_TAG]
+
+    suspend fun setSkippedUpdateTag(tag: String?) {
+        context.dataStore.edit { prefs ->
+            if (tag.isNullOrBlank()) prefs.remove(Keys.SKIPPED_UPDATE_TAG)
+            else prefs[Keys.SKIPPED_UPDATE_TAG] = tag
+        }
     }
 
     private inline fun <reified T : Enum<T>> Preferences.enumOrDefault(

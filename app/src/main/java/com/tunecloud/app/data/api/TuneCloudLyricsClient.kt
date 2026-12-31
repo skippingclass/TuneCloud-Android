@@ -213,8 +213,10 @@ object TuneCloudLyricsMapper {
                     nextSylStart != null && nextSylStart > sStart -> nextSylStart
                     else -> sStart + 140L
                 }
+                val textPiece = if (sb.isEmpty()) syl.text.trimStart() else syl.text
+                if (textPiece.isEmpty()) continue
                 val startIdx = sb.length
-                sb.append(syl.text)
+                sb.append(textPiece)
                 val endIdx = sb.length
                 list += LyricSyllable(
                     startIndex = startIdx,
@@ -227,7 +229,7 @@ object TuneCloudLyricsMapper {
                     sb.append(' ')
                 }
             }
-            builtText = sb.toString().trim()
+            builtText = sb.toString().trimEnd()
             mappedSyllables = list.mapNotNull { syl ->
                 val e = syl.endIndex.coerceAtMost(builtText.length)
                 val s = syl.startIndex.coerceAtMost(e)
@@ -258,19 +260,32 @@ class TuneCloudLyricsClient @Inject constructor(
     private data class CachedJwt(
         val baseUrl: String,
         val username: String,
+        val password: String,
         val token: String,
     )
 
     private data class CachedMotion(
         val baseUrl: String,
-        val info: MotionCoverInfo?,
+        val videoUrl: String?,
     )
 
     private val mutex = Mutex()
     private val motionCacheMutex = Mutex()
     private var cachedJwt: CachedJwt? = null
+
+    @Volatile
     private var unsupportedBaseUrl: String? = null
     private val motionCache = LinkedHashMap<String, CachedMotion>(64, 0.75f, true)
+
+    suspend fun clearSessionCaches() {
+        mutex.withLock {
+            cachedJwt = null
+            unsupportedBaseUrl = null
+        }
+        motionCacheMutex.withLock {
+            motionCache.clear()
+        }
+    }
 
     suspend fun fetchLyrics(song: Song): Lyrics? = withContext(Dispatchers.IO) {
         val (baseUrl, token) = ensureAuth() ?: return@withContext null
@@ -325,25 +340,31 @@ class TuneCloudLyricsClient @Inject constructor(
         motionCacheMutex.withLock {
             val cached = motionCache[albumId]
             if (cached != null && cached.baseUrl == baseUrl) {
-                return@withContext cached.info
+                return@withContext cached.videoUrl?.let { url ->
+                    // Always attach the live refreshed JWT rather than a potentially expired cached token
+                    MotionCoverInfo(videoUrl = url, authToken = token)
+                }
             }
         }
 
         val first = requestMotionCover(baseUrl, token, numericId)
-        val result = if (first.statusCode == 401) {
+        val finalAttempt = if (first.statusCode == 401) {
             val refreshed = ensureAuth(forceRefresh = true)?.second ?: return@withContext null
-            requestMotionCover(baseUrl, refreshed, numericId).value
+            requestMotionCover(baseUrl, refreshed, numericId)
         } else {
-            first.value
+            first
         }
 
-        motionCacheMutex.withLock {
-            if (motionCache.size >= 200) {
-                motionCache.entries.firstOrNull()?.let { motionCache.remove(it.key) }
+        // Only cache definitive responses (2xx or 404); never permanently cache transient network/5xx failures!
+        if (finalAttempt.statusCode in 200..299 || finalAttempt.statusCode == 404) {
+            motionCacheMutex.withLock {
+                if (motionCache.size >= 200) {
+                    motionCache.entries.firstOrNull()?.let { motionCache.remove(it.key) }
+                }
+                motionCache[albumId] = CachedMotion(baseUrl, finalAttempt.value?.videoUrl)
             }
-            motionCache[albumId] = CachedMotion(baseUrl, result)
         }
-        result
+        finalAttempt.value
     }
 
     private data class Attempt<out T>(
@@ -507,7 +528,7 @@ class TuneCloudLyricsClient @Inject constructor(
     ): String? = mutex.withLock {
         if (!forceRefresh) {
             cachedJwt?.let { cached ->
-                if (cached.baseUrl == baseUrl && cached.username == username) {
+                if (cached.baseUrl == baseUrl && cached.username == username && cached.password == password) {
                     return@withLock cached.token
                 }
             }
@@ -541,7 +562,7 @@ class TuneCloudLyricsClient @Inject constructor(
         }.getOrNull()
 
         if (!token.isNullOrBlank()) {
-            cachedJwt = CachedJwt(baseUrl, username, token)
+            cachedJwt = CachedJwt(baseUrl, username, password, token)
         }
         token
     }

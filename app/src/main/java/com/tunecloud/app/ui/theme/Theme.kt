@@ -1,5 +1,6 @@
 package com.tunecloud.app.ui.theme
 
+import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -8,12 +9,15 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowInsetsControllerCompat
 import com.tunecloud.app.domain.model.AppFontStyle
 import com.tunecloud.app.domain.model.ThemeMode
 import com.tunecloud.app.domain.model.UserSettings
@@ -79,6 +83,18 @@ fun TuneCloudTheme(
     val typography = remember(settings.fontStyle) { typographyFor(settings.fontStyle) }
     val localizedResources = remember(context, settings.appLanguage) {
         localizedResourcesFor(context, settings.appLanguage)
+    }
+
+    // Keep system status bar & nav bar icon polarity in sync with TuneCloud's in-app theme!
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            WindowInsetsControllerCompat(window, view).apply {
+                isAppearanceLightStatusBars = !useDark
+                isAppearanceLightNavigationBars = !useDark
+            }
+        }
     }
 
     CompositionLocalProvider(

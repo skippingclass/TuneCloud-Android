@@ -230,4 +230,19 @@
     <string name="settings_verify_and_save">Проверить и сохранить</string>
     <string name="settings_save_without_check">Сохранить без проверки</string>
     <string name="settings_status_connection_updated">Подключение обновлено</string>
+
+    <!-- OTA Updates (GitHub Releases) -->
+    <string name="update_section_title">Обновления приложения</string>
+    <string name="update_current_version">Установлена: %1$s</string>
+    <string name="update_check_now">Проверить обновления</string>
+    <string name="update_checking">Проверяю GitHub Releases…</string>
+    <string name="update_up_to_date">Установлена последняя версия</string>
+    <string name="update_available_title">Доступно обновление</string>
+    <string name="update_changelog_empty">Исправления ошибок и улучшения стабильности.</string>
+    <string name="update_download_install">Скачать и установить</string>
+    <string name="update_downloading">Загрузка %1$s / %2$s</string>
+    <string name="update_install_now">Установить APK</string>
+    <string name="update_open_github">Открыть на GitHub</string>
+    <string name="update_skip_version">Пропустить версию</string>
+    <string name="update_permission_hint">Разреши установку из неизвестных источников для TuneCloud, затем нажми «Установить APK» ещё раз.</string>
 </resources>

@@ -230,4 +230,19 @@
     <string name="settings_verify_and_save">Verify &amp; save</string>
     <string name="settings_save_without_check">Save without check</string>
     <string name="settings_status_connection_updated">Connection updated</string>
+
+    <!-- OTA Updates (GitHub Releases) -->
+    <string name="update_section_title">App Updates</string>
+    <string name="update_current_version">Installed: %1$s</string>
+    <string name="update_check_now">Check for updates</string>
+    <string name="update_checking">Checking GitHub Releases…</string>
+    <string name="update_up_to_date">You’re on the latest version</string>
+    <string name="update_available_title">Update available</string>
+    <string name="update_changelog_empty">Bug fixes and performance improvements.</string>
+    <string name="update_download_install">Download &amp; install</string>
+    <string name="update_downloading">Downloading %1$s / %2$s</string>
+    <string name="update_install_now">Install APK</string>
+    <string name="update_open_github">Open on GitHub</string>
+    <string name="update_skip_version">Skip this version</string>
+    <string name="update_permission_hint">Allow installing unknown apps for TuneCloud, then tap Install again.</string>
 </resources>

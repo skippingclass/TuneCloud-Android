@@ -42,6 +42,19 @@ object SubsonicUrlBuilder {
     // across Compose recompositions (preventing Coil crossfade flicker & redundant palette work).
     private val coverSessionSalt: String = SubsonicAuth.generateSalt()
 
+    @Volatile
+    private var activeServerScope: String = "default"
+
+    fun setActiveServerScope(normalizedBaseUrl: String?) {
+        activeServerScope = if (normalizedBaseUrl.isNullOrBlank()) {
+            "default"
+        } else {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(normalizedBaseUrl.trim().lowercase().toByteArray(Charsets.UTF_8))
+            digest.take(6).joinToString("") { "%02x".format(it) }
+        }
+    }
+
     fun buildCoverArtUrl(config: ServerConfig?, coverArtId: String?, size: Int = 600): String? {
         if (config == null || !config.isValid || coverArtId.isNullOrBlank()) return null
         val base = config.normalizedBaseUrl().toHttpUrlOrNull() ?: return null
@@ -83,11 +96,13 @@ object SubsonicUrlBuilder {
         return builder.build().toString()
     }
 
-    fun coverCacheKey(coverArtId: String, size: Int): String = "tc_cover_${coverArtId}_$size"
+    fun coverCacheKey(coverArtId: String, size: Int): String =
+        "tc_cover_${activeServerScope}_${coverArtId}_$size"
+
     fun audioCacheKey(songId: String, quality: StreamQuality, timeOffsetSec: Int = 0): String =
         if (timeOffsetSec > 0) {
-            "tc_seek_${songId}_${quality.name}_$timeOffsetSec"
+            "tc_seek_${activeServerScope}_${songId}_${quality.name}_$timeOffsetSec"
         } else {
-            "tc_audio_${songId}_${quality.name}"
+            "tc_audio_${activeServerScope}_${songId}_${quality.name}"
         }
 }

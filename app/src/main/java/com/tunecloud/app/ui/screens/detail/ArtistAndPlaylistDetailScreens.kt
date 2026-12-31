@@ -189,7 +189,10 @@ class ArtistDetailViewModel @Inject constructor(
         val next = !artist.starred
         _uiState.update { it.copy(artist = artist.copy(starred = next)) }
         viewModelScope.launch {
-            libraryRepository.toggleStar(artistId = artist.id, currentlyStarred = artist.starred)
+            val res = libraryRepository.toggleStar(artistId = artist.id, currentlyStarred = artist.starred)
+            if (res.isFailure) {
+                _uiState.update { st -> st.copy(artist = st.artist?.copy(starred = artist.starred)) }
+            }
         }
     }
 
@@ -200,7 +203,13 @@ class ArtistDetailViewModel @Inject constructor(
         }
         playerController.updateSongStarState(song.id, next)
         viewModelScope.launch {
-            libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            val res = libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            if (res.isFailure) {
+                _uiState.update { st ->
+                    st.copy(topSongs = st.topSongs.map { if (it.id == song.id) it.copy(starred = song.starred) else it })
+                }
+                playerController.updateSongStarState(song.id, song.starred)
+            }
         }
     }
 
@@ -250,7 +259,7 @@ fun ArtistDetailScreen(
     LaunchedEffect(artistId) { viewModel.load(artistId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playback by viewModel.playerController.state.collectAsStateWithLifecycle()
-    var activeSongMenu by remember { mutableStateOf<Song?>(null) }
+    var activeSongMenuId by remember { mutableStateOf<String?>(null) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
 
     if (state.isLoading) {
@@ -499,7 +508,7 @@ fun ArtistDetailScreen(
                             source = PlaybackSource(PlaybackSourceType.ARTIST, artist.name, artist.id),
                         )
                     },
-                    onMoreClick = { activeSongMenu = song },
+                    onMoreClick = { activeSongMenuId = song.id },
                     onToggleStar = { viewModel.toggleSongStar(song) },
                     onSwipeToQueue = { viewModel.playerController.playNext(song) },
                     modifier = Modifier.padding(horizontal = 10.dp),
@@ -684,11 +693,11 @@ fun ArtistDetailScreen(
         }
     }
 
-    activeSongMenu?.let { song ->
+    activeSongMenuId?.let { id -> state.topSongs.firstOrNull { it.id == id } }?.let { song ->
         SongActionsBottomSheet(
             song = song,
             coverUrl = viewModel.coverUrl(song.coverArtId, 240),
-            onDismiss = { activeSongMenu = null },
+            onDismiss = { activeSongMenuId = null },
             onPlayNext = { viewModel.playerController.playNext(song) },
             onAddToQueue = { viewModel.playerController.addToQueue(song) },
             onToggleStar = { viewModel.toggleSongStar(song) },
@@ -797,7 +806,17 @@ class PlaylistDetailViewModel @Inject constructor(
         }
         playerController.updateSongStarState(song.id, next)
         viewModelScope.launch {
-            libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            val res = libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            if (res.isFailure) {
+                _uiState.update { st ->
+                    st.copy(
+                        playlist = st.playlist?.copy(
+                            songs = st.playlist.songs.map { if (it.id == song.id) it.copy(starred = song.starred) else it }
+                        )
+                    )
+                }
+                playerController.updateSongStarState(song.id, song.starred)
+            }
         }
     }
 }
@@ -815,7 +834,7 @@ fun PlaylistDetailScreen(
     LaunchedEffect(playlistId) { viewModel.load(playlistId) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playback by viewModel.playerController.state.collectAsStateWithLifecycle()
-    var activeSongMenu by remember { mutableStateOf<Pair<Int, Song>?>(null) }
+    var activeSongMenuIndex by remember { mutableStateOf<Int?>(null) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
     var showPlaylistMenu by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
@@ -1011,7 +1030,7 @@ fun PlaylistDetailScreen(
                         source = playlistSource,
                     )
                 },
-                onMoreClick = { activeSongMenu = index to song },
+                onMoreClick = { activeSongMenuIndex = index },
                 onToggleStar = { viewModel.toggleSongStar(song) },
                 onSwipeToQueue = { viewModel.playerController.playNext(song) },
                 modifier = Modifier.padding(horizontal = 14.dp),
@@ -1034,11 +1053,11 @@ fun PlaylistDetailScreen(
         )
     }
 
-    activeSongMenu?.let { (index, song) ->
+    activeSongMenuIndex?.let { idx -> playlist.songs.getOrNull(idx)?.let { idx to it } }?.let { (index, song) ->
         SongActionsBottomSheet(
             song = song,
             coverUrl = viewModel.coverUrl(song.coverArtId, 240),
-            onDismiss = { activeSongMenu = null },
+            onDismiss = { activeSongMenuIndex = null },
             onPlayNext = { viewModel.playerController.playNext(song) },
             onAddToQueue = { viewModel.playerController.addToQueue(song) },
             onToggleStar = { viewModel.toggleSongStar(song) },

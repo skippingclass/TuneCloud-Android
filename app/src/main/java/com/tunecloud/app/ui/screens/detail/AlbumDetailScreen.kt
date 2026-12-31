@@ -134,7 +134,10 @@ class AlbumDetailViewModel @Inject constructor(
         val next = !album.starred
         _uiState.update { it.copy(album = album.copy(starred = next)) }
         viewModelScope.launch {
-            libraryRepository.toggleStar(albumId = album.id, currentlyStarred = album.starred)
+            val res = libraryRepository.toggleStar(albumId = album.id, currentlyStarred = album.starred)
+            if (res.isFailure) {
+                _uiState.update { st -> st.copy(album = st.album?.copy(starred = album.starred)) }
+            }
         }
     }
 
@@ -149,7 +152,17 @@ class AlbumDetailViewModel @Inject constructor(
         }
         playerController.updateSongStarState(song.id, next)
         viewModelScope.launch {
-            libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            val res = libraryRepository.toggleStar(songId = song.id, currentlyStarred = song.starred)
+            if (res.isFailure) {
+                _uiState.update { st ->
+                    st.copy(
+                        album = st.album?.copy(
+                            songs = st.album.songs.map { if (it.id == song.id) it.copy(starred = song.starred) else it }
+                        )
+                    )
+                }
+                playerController.updateSongStarState(song.id, song.starred)
+            }
         }
     }
 
@@ -182,7 +195,7 @@ fun AlbumDetailScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val playback by viewModel.playerController.state.collectAsStateWithLifecycle()
     val design = LocalDesignSettings.current
-    var activeSongMenu by remember { mutableStateOf<Song?>(null) }
+    var activeSongMenuId by remember { mutableStateOf<String?>(null) }
     var songForPlaylist by remember { mutableStateOf<Song?>(null) }
     var artistPickerChoices by remember { mutableStateOf<List<ArtistRef>?>(null) }
 
@@ -424,7 +437,7 @@ fun AlbumDetailScreen(
                             source = PlaybackSource(PlaybackSourceType.ALBUM, album.title, album.id),
                         )
                     },
-                    onMoreClick = { activeSongMenu = song },
+                    onMoreClick = { activeSongMenuId = song.id },
                     onToggleStar = { viewModel.toggleSongStar(song) },
                     onSwipeToQueue = { viewModel.playerController.playNext(song) },
                     modifier = Modifier.padding(horizontal = 14.dp),
@@ -442,11 +455,11 @@ fun AlbumDetailScreen(
         )
     }
 
-    activeSongMenu?.let { song ->
+    activeSongMenuId?.let { id -> album.songs.firstOrNull { it.id == id } }?.let { song ->
         SongActionsBottomSheet(
             song = song,
             coverUrl = viewModel.coverUrl(song.coverArtId, 240),
-            onDismiss = { activeSongMenu = null },
+            onDismiss = { activeSongMenuId = null },
             onPlayNext = { viewModel.playerController.playNext(song) },
             onAddToQueue = { viewModel.playerController.addToQueue(song) },
             onToggleStar = { viewModel.toggleSongStar(song) },

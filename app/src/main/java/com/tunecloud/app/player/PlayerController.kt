@@ -16,9 +16,11 @@ import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.domain.repository.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
@@ -92,12 +97,12 @@ class PlayerController @Inject constructor(
 
     private val scrobbleTracker = ScrobbleTracker()
     private var controller: MediaController? = null
+    private var connectDeferred: Deferred<MediaController?>? = null
     private var positionTickerJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var queueSyncJob: Job? = null
     private var nowPlayingScrobbleJob: Job? = null
     private var pendingSeekJob: Job? = null
-    private var isConnecting = false
     // Guards optimistic rapid Next/Prev/Pager skips from being flashed back by stale MediaController IPC events
     private var pendingTargetIndex: Int? = null
     private var pendingTargetExpiresAtMs: Long = 0L
@@ -105,6 +110,8 @@ class PlayerController @Inject constructor(
     // Server-side `timeOffset` (ms) for live-transcoded non-seekable streams (Opus/AAC/MP3 ffmpeg pipe)
     private var currentStreamOffsetMs: Long = 0L
     private var currentOffsetSongId: String? = null
+    private var currentOffsetQueueIndex: Int = -1
+    private var serverSeekInFlight: Boolean = false
     private var pendingServerSeekJob: Job? = null
 
     private val playerListener = object : Player.Listener {
@@ -116,15 +123,28 @@ class PlayerController @Inject constructor(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val songId = mediaItem?.mediaId ?: return
-            if (songId != currentOffsetSongId) {
+            val isRepeat = reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+            if (isRepeat && songId == currentOffsetSongId && currentStreamOffsetMs > 0L) {
+                // Repeat One on a server-offset stream: reset back to 0:00 cleanly
+                seekTo(0L)
+            } else if (songId != currentOffsetSongId && currentStreamOffsetMs > 0L) {
+                val staleIndex = currentOffsetQueueIndex
+                val staleSongId = currentOffsetSongId
                 currentStreamOffsetMs = 0L
                 currentOffsetSongId = null
+                currentOffsetQueueIndex = -1
+                serverSeekInFlight = false
+                // Restore the previously offset-mutated MediaItem back to timeOffsetSec = 0
+                if (staleIndex >= 0 && staleSongId != null) {
+                    restoreZeroOffsetItem(staleIndex, staleSongId)
+                }
             }
-            // Debounce "now playing" scrobble by 1.5s so rapid Next-spamming never hammers the server
-            nowPlayingScrobbleJob?.cancel()
-            nowPlayingScrobbleJob = scope.launch(Dispatchers.IO) {
-                delay(1_500L)
-                if (scrobbleTracker.onTrackStarted(songId)) {
+            // Mark track started on Main.immediate (thread-safe) and debounce network nowPlaying ping
+            val shouldAnnounce = scrobbleTracker.onTrackStarted(songId, forceRestart = isRepeat)
+            if (shouldAnnounce) {
+                nowPlayingScrobbleJob?.cancel()
+                nowPlayingScrobbleJob = scope.launch(Dispatchers.IO) {
+                    delay(1_500L)
                     libraryRepository.scrobble(songId, submission = false)
                 }
             }
@@ -162,43 +182,98 @@ class PlayerController @Inject constructor(
                 _state.update { it.copy(activeStreamQuality = settings.streamQuality) }
             }
         }
+        // When user switches server URL (e.g. LAN <-> Tailscale), rebuild active queue URLs seamlessly
+        scope.launch {
+            authRepository.serverConfig
+                .filterNotNull()
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    rebuildQueueUrlsForNewServer()
+                }
+        }
         ensureConnected()
     }
 
     fun ensureConnected() {
-        if (controller != null || isConnecting) return
-        isConnecting = true
-        scope.launch {
+        if (controller != null || connectDeferred?.isActive == true) return
+        scope.launch { requireController(emitError = false) }
+    }
+
+    private suspend fun requireController(emitError: Boolean = true): MediaController? {
+        controller?.let { return it }
+        val existing = connectDeferred
+        if (existing != null && existing.isActive) {
+            val result = existing.await()
+            if (result == null && emitError) {
+                _state.update { it.copy(errorMessage = context.getString(R.string.error_audio_service)) }
+            }
+            return result
+        }
+        val deferred = scope.async {
             try {
                 val token = SessionToken(context, ComponentName(context, TuneCloudPlaybackService::class.java))
-                val mediaController = MediaController.Builder(context, token).buildAsync().await()
-                controller = mediaController
-                mediaController.addListener(playerListener)
-                syncFromPlayer(mediaController, rebuildQueue = true)
-                if (mediaController.isPlaying) {
-                    startPositionTicker()
+                val mc = MediaController.Builder(context, token).buildAsync().await()
+                val prev = controller
+                if (prev != null && prev !== mc) {
+                    runCatching { mc.release() }
+                    prev
+                } else {
+                    controller = mc
+                    mc.addListener(playerListener)
+                    syncFromPlayer(mc, rebuildQueue = true)
+                    if (mc.isPlaying) {
+                        startPositionTicker()
+                    }
+                    mc
                 }
             } catch (_: Exception) {
-                // Retry on next playback action
+                null
             } finally {
-                isConnecting = false
+                connectDeferred = null
+            }
+        }
+        connectDeferred = deferred
+        val result = deferred.await()
+        if (result == null && emitError) {
+            _state.update { it.copy(errorMessage = context.getString(R.string.error_audio_service)) }
+        }
+        return result
+    }
+
+    private fun restoreZeroOffsetItem(index: Int, expectedSongId: String) {
+        scope.launch {
+            val mc = controller ?: return@launch
+            if (index !in 0 until mc.mediaItemCount) return@launch
+            if (mc.getMediaItemAt(index).mediaId != expectedSongId) return@launch
+            val song = _state.value.queue.getOrNull(index)?.takeIf { it.id == expectedSongId } ?: return@launch
+            val quality = settingsRepository.getSettings().streamQuality
+            val zeroItem = buildMediaItem(song, quality, timeOffsetSec = 0) ?: return@launch
+            if (index in 0 until mc.mediaItemCount && mc.getMediaItemAt(index).mediaId == expectedSongId) {
+                mc.replaceMediaItem(index, zeroItem)
             }
         }
     }
 
-    private suspend fun requireController(): MediaController? {
-        controller?.let { return it }
-        return try {
-            val token = SessionToken(context, ComponentName(context, TuneCloudPlaybackService::class.java))
-            MediaController.Builder(context, token).buildAsync().await().also { mc ->
-                controller = mc
-                mc.addListener(playerListener)
-                syncFromPlayer(mc, rebuildQueue = true)
-            }
-        } catch (_: Exception) {
-            _state.update { it.copy(errorMessage = context.getString(R.string.error_audio_service)) }
-            null
-        }
+    private suspend fun rebuildQueueUrlsForNewServer() {
+        val mc = controller ?: return
+        val currentQueue = _state.value.queue
+        if (currentQueue.isEmpty()) return
+        val currentIdx = _state.value.currentIndex.coerceIn(0, currentQueue.lastIndex)
+        val posMs = _state.value.positionMs.coerceAtLeast(0L)
+        val wasPlaying = mc.isPlaying
+        val quality = settingsRepository.getSettings().streamQuality
+        val rebuilt = currentQueue.mapNotNull { buildMediaItem(it, quality, timeOffsetSec = 0) }
+        if (rebuilt.isEmpty()) return
+        val safeIdx = currentIdx.coerceIn(0, rebuilt.lastIndex)
+        currentStreamOffsetMs = 0L
+        currentOffsetSongId = null
+        currentOffsetQueueIndex = -1
+        serverSeekInFlight = false
+        mc.setMediaItems(rebuilt, safeIdx, posMs)
+        mc.prepare()
+        if (wasPlaying) mc.play()
+        syncFromPlayer(mc, rebuildQueue = true)
     }
 
     fun playSongs(
@@ -214,11 +289,17 @@ class PlayerController @Inject constructor(
             val items = songs.mapNotNull { buildMediaItem(it, quality) }
             if (items.isEmpty()) return@launch
 
-            val safeIndex = startIndex.coerceIn(0, items.lastIndex)
+            val safeIndex = if (shuffle && startIndex == 0 && items.size > 1) {
+                items.indices.random()
+            } else {
+                startIndex.coerceIn(0, items.lastIndex)
+            }
             pendingSeekJob?.cancel()
             pendingServerSeekJob?.cancel()
             currentStreamOffsetMs = 0L
             currentOffsetSongId = null
+            currentOffsetQueueIndex = -1
+            serverSeekInFlight = false
             pendingTargetIndex = safeIndex
             pendingTargetExpiresAtMs = SystemClock.elapsedRealtime() + 2_200L
             // Optimistic UI update for instant 0ms responsiveness
@@ -407,20 +488,26 @@ class PlayerController @Inject constructor(
         val offsetMs = offsetSec * 1000L
         val wasPlaying = mc.isPlaying || mc.playWhenReady
         currentStreamOffsetMs = offsetMs
-        currentOffsetSongId = song.id
+        currentOffsetSongId = if (offsetSec > 0) song.id else null
+        currentOffsetQueueIndex = if (offsetSec > 0) idx else -1
+        serverSeekInFlight = true
         _state.update { it.copy(positionMs = offsetMs) }
 
         pendingServerSeekJob?.cancel()
         pendingServerSeekJob = scope.launch {
-            val quality = settingsRepository.getSettings().streamQuality
-            val offsetItem = buildMediaItem(song, quality, timeOffsetSec = offsetSec) ?: return@launch
-            val activeMc = controller ?: return@launch
-            if (idx !in 0 until activeMc.mediaItemCount) return@launch
-            if (activeMc.getMediaItemAt(idx).mediaId != song.id) return@launch
-            activeMc.replaceMediaItem(idx, offsetItem)
-            activeMc.seekTo(idx, 0L)
-            activeMc.prepare()
-            if (wasPlaying) activeMc.play()
+            try {
+                val quality = settingsRepository.getSettings().streamQuality
+                val offsetItem = buildMediaItem(song, quality, timeOffsetSec = offsetSec) ?: return@launch
+                val activeMc = controller ?: return@launch
+                if (idx !in 0 until activeMc.mediaItemCount) return@launch
+                if (activeMc.getMediaItemAt(idx).mediaId != song.id) return@launch
+                activeMc.replaceMediaItem(idx, offsetItem)
+                activeMc.seekTo(idx, 0L)
+                activeMc.prepare()
+                if (wasPlaying) activeMc.play()
+            } finally {
+                serverSeekInFlight = false
+            }
         }
     }
 
@@ -466,9 +553,11 @@ class PlayerController @Inject constructor(
         if (currentQueue.isEmpty()) return
 
         val inRapidSkip = pendingTargetIndex != null && SystemClock.elapsedRealtime() < pendingTargetExpiresAtMs
-        if (!inRapidSkip && (mc.currentPosition > 3_000L || !mc.hasPreviousMediaItem())) {
-            mc.seekTo(0L)
-            _state.update { it.copy(positionMs = 0L) }
+        val currentSongId = _state.value.currentSong?.id
+        val activeOffsetMs = if (currentSongId != null && currentSongId == currentOffsetSongId) currentStreamOffsetMs else 0L
+        val effectivePosMs = activeOffsetMs + mc.currentPosition.coerceAtLeast(0L)
+        if (!inRapidSkip && (effectivePosMs > 3_000L || !mc.hasPreviousMediaItem())) {
+            seekTo(0L)
             return
         }
 
@@ -478,8 +567,7 @@ class PlayerController @Inject constructor(
                 baseIdx - 1 >= 0 -> baseIdx - 1
                 mc.repeatMode == Player.REPEAT_MODE_ALL -> currentQueue.lastIndex
                 else -> {
-                    mc.seekTo(0L)
-                    _state.update { it.copy(positionMs = 0L) }
+                    seekTo(0L)
                     return
                 }
             }
@@ -571,6 +659,10 @@ class PlayerController @Inject constructor(
         _state.update { it.copy(errorMessage = null) }
     }
 
+    fun emitNotice(notice: PlayerNotice) {
+        _notices.tryEmit(notice)
+    }
+
     fun stopAndClear() {
         sleepTimerJob?.cancel()
         nowPlayingScrobbleJob?.cancel()
@@ -657,11 +749,13 @@ class PlayerController @Inject constructor(
                 ?: (player.duration.takeIf { it > 0L }?.let { it + activeOffsetMs } ?: 0L)
             else -> player.duration.takeIf { it > 0L } ?: currentSong?.durationMs ?: 0L
         }
-        val effectivePositionMs = if (keepOptimistic) {
-            0L
-        } else {
-            val combined = activeOffsetMs + player.currentPosition.coerceAtLeast(0L)
-            if (rawDuration > 0L) combined.coerceAtMost(rawDuration) else combined
+        val effectivePositionMs = when {
+            keepOptimistic -> 0L
+            serverSeekInFlight -> activeOffsetMs
+            else -> {
+                val combined = activeOffsetMs + player.currentPosition.coerceAtLeast(0L)
+                if (rawDuration > 0L) combined.coerceAtMost(rawDuration) else combined
+            }
         }
 
         _state.update { st ->
@@ -690,7 +784,7 @@ class PlayerController @Inject constructor(
                 val mc = controller ?: break
                 val hasPendingSkip = pendingTargetIndex != null &&
                     (pendingSeekJob?.isActive == true || SystemClock.elapsedRealtime() < pendingTargetExpiresAtMs)
-                if (!hasPendingSkip) {
+                if (!hasPendingSkip && !serverSeekInFlight) {
                     val currentSong = _state.value.currentSong
                     val activeOffsetMs = if (currentSong?.id == currentOffsetSongId) currentStreamOffsetMs else 0L
                     val dur = when {

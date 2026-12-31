@@ -14,7 +14,10 @@ class ActiveServerHolder @Inject constructor() {
     private val ref = AtomicReference<ServerConfig?>(null)
 
     fun get(): ServerConfig? = ref.get()
-    fun set(config: ServerConfig?) = ref.set(config)
+    fun set(config: ServerConfig?) {
+        ref.set(config)
+        SubsonicUrlBuilder.setActiveServerScope(config?.normalizedBaseUrl())
+    }
 }
 
 class SubsonicAuthInterceptor @Inject constructor(

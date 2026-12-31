@@ -61,10 +61,12 @@ object LrcParser {
             val finalized = sorted.mapIndexed { idx, line ->
                 val nextStart = sorted.getOrNull(idx + 1)?.startMs
                 val effectiveEnd = line.endMs ?: nextStart
-                val patchedSyllables = if (line.syllables.isNotEmpty() && effectiveEnd != null) {
+                val patchedSyllables = if (line.syllables.isNotEmpty()) {
                     line.syllables.mapIndexed { sIdx, syl ->
-                        if (sIdx == line.syllables.lastIndex && syl.endMs <= syl.startMs) {
-                            syl.copy(endMs = effectiveEnd.coerceAtLeast(syl.startMs + 120L))
+                        if (sIdx == line.syllables.lastIndex && syl.endMs == syl.startMs) {
+                            val resolvedEnd = effectiveEnd?.coerceAtLeast(syl.startMs + 120L)
+                                ?: (syl.startMs + 280L)
+                            syl.copy(endMs = resolvedEnd)
                         } else {
                             syl
                         }
@@ -133,10 +135,13 @@ object LrcParser {
         val syllables = mutableListOf<LyricSyllable>()
         for (i in pieces.indices) {
             val piece = pieces[i]
-            val nextStart = pieces.getOrNull(i + 1)?.startMs
-                ?: explicitEnd
-                ?: (piece.startMs + 280L)
-            val pieceEnd = maxOf(piece.startMs + 80L, nextStart)
+            val nextStart = pieces.getOrNull(i + 1)?.startMs ?: explicitEnd
+            // Leave trailing word without an explicit end tag as `endMs == startMs` so parse() extends it to nextLine.startMs
+            val pieceEnd = if (nextStart != null) {
+                maxOf(piece.startMs + 80L, nextStart)
+            } else {
+                piece.startMs
+            }
 
             val trimmedLead = if (sb.isEmpty()) piece.text.trimStart() else piece.text
             if (trimmedLead.isEmpty()) continue

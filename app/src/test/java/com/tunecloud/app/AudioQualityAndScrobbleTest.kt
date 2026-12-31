@@ -41,4 +41,21 @@ class AudioQualityAndScrobbleTest {
         assertFalse(tracker.shouldSubmitScrobble("song-2", 200_000L, 600_000L))
         assertTrue(tracker.shouldSubmitScrobble("song-2", 240_000L, 600_000L))
     }
+
+    @Test
+    fun `scrobble tracker supports repeat-one forceRestart for same song`() {
+        val tracker = ScrobbleTracker()
+        assertTrue(tracker.onTrackStarted("song-1"))
+        assertTrue(tracker.shouldSubmitScrobble("song-1", 95_000L, 180_000L))
+        assertFalse(tracker.shouldSubmitScrobble("song-1", 100_000L, 180_000L))
+
+        // Without forceRestart, same song does not reset
+        assertFalse(tracker.onTrackStarted("song-1", forceRestart = false))
+        assertFalse(tracker.shouldSubmitScrobble("song-1", 95_000L, 180_000L))
+
+        // With forceRestart (REPEAT_MODE_ONE), same song scrobbles again on the next loop
+        assertTrue(tracker.onTrackStarted("song-1", forceRestart = true))
+        assertFalse(tracker.shouldSubmitScrobble("song-1", 20_000L, 180_000L))
+        assertTrue(tracker.shouldSubmitScrobble("song-1", 95_000L, 180_000L))
+    }
 }

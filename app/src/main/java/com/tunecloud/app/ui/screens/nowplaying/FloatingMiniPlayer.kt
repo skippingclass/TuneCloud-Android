@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +75,9 @@ fun FloatingMiniPlayer(
 ) {
     val song = playbackState.currentSong ?: return
     val haptic = LocalHapticFeedback.current
+    val latestOnExpand by rememberUpdatedState(onExpand)
+    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
 
@@ -130,7 +134,7 @@ fun FloatingMiniPlayer(
                 )
                 .clip(RoundedCornerShape(22.dp))
                 .clickable(onClick = onExpand)
-                .pointerInput(song.id) {
+                .pointerInput(Unit) {
                     detectDragGestures(
                         onDrag = { change, dragAmount ->
                             change.consume()
@@ -144,15 +148,15 @@ fun FloatingMiniPlayer(
                             when {
                                 dragY < -48f -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onExpand()
+                                    latestOnExpand()
                                 }
                                 dragX < -65f -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onSkipNext()
+                                    latestOnSkipNext()
                                 }
                                 dragX > 65f -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onSkipPrevious()
+                                    latestOnSkipPrevious()
                                 }
                             }
                             dragX = 0f

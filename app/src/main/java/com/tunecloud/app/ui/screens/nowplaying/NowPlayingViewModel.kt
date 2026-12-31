@@ -3,6 +3,7 @@ package com.tunecloud.app.ui.screens.nowplaying
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.tunecloud.app.R
 import com.tunecloud.app.domain.model.ArtistRef
 import com.tunecloud.app.domain.model.Lyrics
 import com.tunecloud.app.domain.model.MotionCoverInfo
@@ -11,6 +12,7 @@ import com.tunecloud.app.domain.model.Song
 import com.tunecloud.app.domain.repository.AuthRepository
 import com.tunecloud.app.domain.repository.LibraryRepository
 import com.tunecloud.app.player.PlayerController
+import com.tunecloud.app.player.PlayerNotice
 import com.tunecloud.app.ui.components.prefetchMotionCoverMp4
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -94,6 +97,21 @@ class NowPlayingViewModel @Inject constructor(
                     }
                 }
         }
+        viewModelScope.launch {
+            authRepository.serverConfig
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { cfg ->
+                    // Clear activity-scoped caches when logging out or switching server/account
+                    lyricsMemoryCache.clear()
+                    _lyricsState.value = LyricsUiState()
+                    _motionCoverState.value = MotionCoverUiState()
+                    _playlists.value = emptyList()
+                    if (cfg != null) {
+                        refreshPlaylists()
+                    }
+                }
+        }
         refreshPlaylists()
     }
 
@@ -123,7 +141,7 @@ class NowPlayingViewModel @Inject constructor(
         val song = playerController.state.value.currentSong ?: return
         viewModelScope.launch {
             libraryRepository.addSongsToPlaylist(playlistId, listOf(song.id)).onSuccess {
-                _feedbackMessage.value = "Added to playlist"
+                playerController.emitNotice(PlayerNotice(R.string.feedback_added_to_playlist))
                 refreshPlaylists()
             }
         }
@@ -133,7 +151,7 @@ class NowPlayingViewModel @Inject constructor(
         if (name.isBlank() || songs.isEmpty()) return
         viewModelScope.launch {
             libraryRepository.createPlaylist(name, songs.map { it.id }).onSuccess {
-                _feedbackMessage.value = "Playlist \"${name.trim()}\" created"
+                playerController.emitNotice(PlayerNotice(R.string.feedback_playlist_created, name.trim()))
                 refreshPlaylists()
             }
         }
@@ -149,11 +167,15 @@ class NowPlayingViewModel @Inject constructor(
             return
         }
         _lyricsState.value = LyricsUiState(songId = song.id, isLoading = true)
-        val result = libraryRepository.getLyrics(song).getOrDefault(Lyrics.Empty)
-        if (lyricsMemoryCache.size > 40) {
-            lyricsMemoryCache.entries.firstOrNull()?.let { lyricsMemoryCache.remove(it.key) }
+        val fetchResult = libraryRepository.getLyrics(song)
+        val result = fetchResult.getOrDefault(Lyrics.Empty)
+        // Only cache definitive successful lyrics (never permanently cache transient offline failures!)
+        if (fetchResult.isSuccess && result !is Lyrics.Empty) {
+            if (lyricsMemoryCache.size > 40) {
+                lyricsMemoryCache.entries.firstOrNull()?.let { lyricsMemoryCache.remove(it.key) }
+            }
+            lyricsMemoryCache[song.id] = result
         }
-        lyricsMemoryCache[song.id] = result
         if (playerController.state.value.currentSong?.id == song.id) {
             _lyricsState.update {
                 it.copy(isLoading = false, lyrics = result)

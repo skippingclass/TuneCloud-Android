@@ -127,14 +127,14 @@ fun WaveformSeekBar(
         modifier = modifier
             .fillMaxWidth()
             .height(42.dp)
-            .pointerInput(songSeed) {
+            .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     latestOnSeek(frac)
                 }
             }
-            .pointerInput(songSeed) {
+            .pointerInput(Unit) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset ->
                         isDragging = true
@@ -281,10 +281,12 @@ fun SlimSpotifySeekBar(
                     cornerRadius = r,
                 )
             }
+            val thumbR = thumbRadius.toPx()
+            val maxThumbX = (size.width - thumbR).coerceAtLeast(thumbR)
             drawCircle(
                 color = activeColor,
-                radius = thumbRadius.toPx(),
-                center = Offset(fillW.coerceIn(thumbRadius.toPx(), size.width - thumbRadius.toPx()), size.height / 2f),
+                radius = thumbR,
+                center = Offset(fillW.coerceIn(thumbR, maxThumbX), size.height / 2f),
             )
         }
     }
