@@ -136,19 +136,29 @@ class TuneCloudPlaybackService : MediaSessionService() {
 
     private fun updateNotificationButtons(session: MediaSession) {
         val player = session.player
-        val shuffleButton = CommandButton.Builder(
-            if (player.shuffleModeEnabled) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF
-        )
+        val shuffleIcon = if (player.shuffleModeEnabled) {
+            CommandButton.ICON_SHUFFLE_ON
+        } else {
+            CommandButton.ICON_SHUFFLE_OFF
+        }
+        val shuffleDrawable = if (player.shuffleModeEnabled) {
+            R.drawable.ic_media_shuffle_on
+        } else {
+            R.drawable.ic_media_shuffle_off
+        }
+        val shuffleButton = CommandButton.Builder(shuffleIcon)
+            .setCustomIconResId(shuffleDrawable)
             .setDisplayName(getString(R.string.common_shuffle))
             .setSessionCommand(SessionCommand(CMD_TOGGLE_SHUFFLE, Bundle.EMPTY))
             .build()
 
-        val repeatIcon = when (player.repeatMode) {
-            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE
-            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL
-            else -> CommandButton.ICON_REPEAT_OFF
+        val (repeatIcon, repeatDrawable) = when (player.repeatMode) {
+            Player.REPEAT_MODE_ONE -> CommandButton.ICON_REPEAT_ONE to R.drawable.ic_media_repeat_one
+            Player.REPEAT_MODE_ALL -> CommandButton.ICON_REPEAT_ALL to R.drawable.ic_media_repeat_all
+            else -> CommandButton.ICON_REPEAT_OFF to R.drawable.ic_media_repeat_off
         }
         val repeatButton = CommandButton.Builder(repeatIcon)
+            .setCustomIconResId(repeatDrawable)
             .setDisplayName(getString(R.string.common_repeat))
             .setSessionCommand(SessionCommand(CMD_CYCLE_REPEAT, Bundle.EMPTY))
             .build()
@@ -160,10 +170,16 @@ class TuneCloudPlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
+        // Stop playback and dismiss the notification when the user explicitly swipes the app away from Recents.
+        // Normal background playback (minimizing / screen off) does not trigger onTaskRemoved.
+        mediaSession?.player?.let { player ->
+            player.playWhenReady = false
+            player.pause()
+            player.stop()
         }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {

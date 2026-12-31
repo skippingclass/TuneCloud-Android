@@ -1,0 +1,38 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Material 3 Rounded Shuffle (ON: crisp full opacity + active dot) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4.5,6.5H7.2C8.55,6.5 9.75,7.2 10.45,8.35L13.55,13.65C14.25,14.8 15.45,15.5 16.8,15.5H19.5"
+        android:strokeWidth="2.15"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M17.25,13.15L19.75,15.5L17.25,17.85"
+        android:strokeWidth="2.15"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M4.5,15.5H7.2C8.55,15.5 9.75,14.8 10.45,13.65L13.55,8.35C14.25,7.2 15.45,6.5 16.8,6.5H19.5"
+        android:strokeWidth="2.15"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M17.25,4.15L19.75,6.5L17.25,8.85"
+        android:strokeWidth="2.15"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,19.4A1.5,1.5 0 1,0 12,22.4A1.5,1.5 0 1,0 12,19.4Z" />
+</vector>
