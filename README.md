@@ -13,8 +13,54 @@ Built from scratch in **100% Jetpack Compose**, **Material 3 Expressive**, and *
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-26%20(Android%208.0)-0B0B0E)](https://developer.android.com/about/versions/oreo)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-[TuneCloud Server](https://github.com/skippingclass/TuneCloud) · [TuneCloud GitOps](https://github.com/skippingclass/TuneCloud-GitOps) · [Features](#features) · [Architecture](#architecture) · [Build](#building-from-source)
+[TuneCloud Server](https://github.com/skippingclass/TuneCloud) · [TuneCloud GitOps](https://github.com/skippingclass/TuneCloud-GitOps) · [Showcase](#showcase) · [Features](#features) · [Architecture](#architecture) · [Build](#building-from-source)
 
+</div>
+
+---
+
+## Showcase
+
+### Live Motion & 120fps Synced Lyrics
+
+<div align="center">
+  <img src="docs/media/demo-showcase.gif" alt="TuneCloud Android Now Playing to 120fps Lyrics demo" width="280" /><br />
+  <sub><b>Now Playing → 120fps Lyrics</b></sub>
+</div>
+
+### Screenshots
+
+<div align="center">
+  <table>
+    <tr>
+      <td align="center">
+        <img src="docs/media/home.webp" alt="Home screen" width="230" /><br />
+        <sub><b>Home</b></sub>
+      </td>
+      <td align="center">
+        <img src="docs/media/library.webp" alt="Library screen" width="230" /><br />
+        <sub><b>Library</b></sub>
+      </td>
+      <td align="center">
+        <img src="docs/media/album.webp" alt="Album detail screen" width="230" /><br />
+        <sub><b>Album &amp; Tracklist</b></sub>
+      </td>
+    </tr>
+    <tr>
+      <td align="center">
+        <img src="docs/media/now-playing.webp" alt="Now Playing screen" width="230" /><br />
+        <sub><b>Editorial Now Playing</b></sub>
+      </td>
+      <td align="center">
+        <img src="docs/media/lyrics.webp" alt="120fps Synced Lyrics screen" width="230" /><br />
+        <sub><b>120fps Synced Lyrics</b></sub>
+      </td>
+      <td align="center">
+        <img src="docs/media/queue.webp" alt="Spotify-style Queue sheet" width="230" /><br />
+        <sub><b>Drag-to-Reorder Queue</b></sub>
+      </td>
+    </tr>
+  </table>
 </div>
 
 ---
@@ -40,7 +86,8 @@ Built from scratch in **100% Jetpack Compose**, **Material 3 Expressive**, and *
 - **Gapless ExoPlayer + `MediaSessionService`** — Full lockscreen, Android Auto / Bluetooth AVRCP, notification controls with monochrome TuneCloud 3-bar icon, audio focus handling, and headphone unplug pause.
 - **Bit-Perfect & Transcoding** — Stream untouched lossless FLAC/ALAC/WAV or switch on the fly to Opus 192/128, AAC 256, or MP3 320/192 kbps.
 - **LRU Disk Caching** — Configurable Media3 `SimpleCache` (128 MB – 2 GB) for audio and Coil 3 disk/memory cache (250 MB) for artwork, with instant cache stats and one-tap clearing in Settings.
-- **Drag-to-Reorder Queue & Sleep Timer** — Reorder upcoming tracks with haptic feedback, save the live queue as a playlist, or set a countdown sleep timer.
+- **Drag-to-Reorder Queue & Sleep Timer** — Spotify-style FIFO swipe-to-queue stacking, 120fps drag-to-reorder upcoming tracks with haptic feedback, save the live queue as a playlist, or set a Material slider countdown sleep timer.
+- **Built-in GitHub Releases OTA Updates** — Checks `releases/latest` automatically or on demand from Settings, displays the changelog, downloads the APK with live progress, and launches Android's package installer via `FileProvider`.
 
 ---
 
