@@ -159,6 +159,10 @@
     <string name="sort_sheet_title">Сортировка альбомов</string>
     <string name="queue_now_playing_label">Сейчас играет</string>
     <string name="queue_up_next_label">Далее в очереди</string>
+    <string name="queue_playing_from">Играет %1$s</string>
+    <string name="queue_edit">Изм.</string>
+    <string name="queue_done">Готово</string>
+    <string name="queue_timer_short">Таймер</string>
     <string name="sleep_timer_subtitle">Автоматическая пауза воспроизведения</string>
 
     <!-- Settings & Enum Labels -->

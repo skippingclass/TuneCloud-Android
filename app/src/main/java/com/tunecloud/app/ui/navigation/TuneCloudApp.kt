@@ -530,12 +530,27 @@ private fun AuthenticatedAppShell(
                                         selected = !isOnSettings && index == activeTabIndex,
                                         onClick = {
                                             lastTopTabIndex = index
-                                            navController.navigate(dest.route) {
-                                                popUpTo(navController.graph.findStartDestination().id) {
-                                                    saveState = true
+                                            if (dest.route == HomeRoute) {
+                                                // Always return straight to the root Home screen, clearing Album/Artist/Settings above it
+                                                val popped = navController.popBackStack(HomeRoute, inclusive = false)
+                                                if (!popped) {
+                                                    navController.navigate(HomeRoute) {
+                                                        popUpTo(navController.graph.findStartDestination().id) {
+                                                            inclusive = false
+                                                        }
+                                                        launchSingleTop = true
+                                                    }
                                                 }
-                                                launchSingleTop = true
-                                                restoreState = true
+                                            } else {
+                                                // Navigate cleanly to the root of Search / Library without restoring stale detail screens
+                                                navController.navigate(dest.route) {
+                                                    popUpTo(navController.graph.findStartDestination().id) {
+                                                        inclusive = false
+                                                        saveState = false
+                                                    }
+                                                    launchSingleTop = true
+                                                    restoreState = false
+                                                }
                                             }
                                         },
                                         modifier = Modifier

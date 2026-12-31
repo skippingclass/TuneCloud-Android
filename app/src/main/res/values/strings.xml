@@ -159,6 +159,10 @@
     <string name="sort_sheet_title">Sort albums</string>
     <string name="queue_now_playing_label">Now playing</string>
     <string name="queue_up_next_label">Up next</string>
+    <string name="queue_playing_from">Playing %1$s</string>
+    <string name="queue_edit">Edit</string>
+    <string name="queue_done">Done</string>
+    <string name="queue_timer_short">Timer</string>
     <string name="sleep_timer_subtitle">Fade out playback automatically</string>
 
     <!-- Settings & Enum Labels -->

@@ -56,12 +56,16 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -420,14 +424,25 @@ fun NowPlayingScreen(
     }
 
     if (activeSheet == ActiveNowPlayingSheet.QUEUE) {
+        val queueSubtitle = playback.playbackSource?.title?.takeIf { it.isNotBlank() }
+            ?: song.album.takeIf { it.isNotBlank() }
+            ?: song.artist
         QueueBottomSheet(
             queue = playback.queue,
             currentIndex = playback.currentIndex,
             isPlaying = playback.isPlaying,
+            playingContextTitle = queueSubtitle,
+            shuffleEnabled = playback.shuffleEnabled,
+            repeatMode = playback.repeatMode,
+            sleepTimerRemainingMs = playback.sleepTimerRemainingMs,
             coverUrlProvider = { viewModel.coverUrl(it, 180) },
             dynamicColors = dynamicColors,
             onDismiss = { activeSheet = ActiveNowPlayingSheet.NONE },
             onSelectIndex = { viewModel.playerController.skipToQueueIndex(it) },
+            onTogglePlayPause = { viewModel.playerController.togglePlayPause() },
+            onToggleShuffle = { viewModel.playerController.toggleShuffle() },
+            onCycleRepeat = { viewModel.playerController.cycleRepeatMode() },
+            onOpenSleepTimer = { activeSheet = ActiveNowPlayingSheet.SLEEP_TIMER },
             onMoveItem = { from, to -> viewModel.playerController.moveQueueItem(from, to) },
             onRemoveItem = { viewModel.playerController.removeQueueItem(it) },
             onSaveAsPlaylist = { showSaveQueueDialog = true },
@@ -974,27 +989,64 @@ private fun EditorialArtworkPlayer(
     }
 }
 
+private data class QueueRowEntry(
+    val uid: Long,
+    val song: Song,
+)
+
 @Composable
 private fun QueueBottomSheet(
     queue: List<Song>,
     currentIndex: Int,
     isPlaying: Boolean,
+    playingContextTitle: String,
+    shuffleEnabled: Boolean,
+    repeatMode: RepeatMode,
+    sleepTimerRemainingMs: Long?,
     coverUrlProvider: (String?) -> String?,
     dynamicColors: DynamicPlayerColors,
     onDismiss: () -> Unit,
     onSelectIndex: (Int) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
     onMoveItem: (Int, Int) -> Unit,
     onRemoveItem: (Int) -> Unit,
     onSaveAsPlaylist: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val hairline = LocalHairlineBorder.current
-    val rowHeightPx = with(density) { 68.dp.toPx() }
-    var draggingIndex by remember { mutableIntStateOf(-1) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val rowHeightPx = with(density) { 64.dp.toPx() }
 
-    val totalDurationSec = remember(queue) { queue.sumOf { it.durationSec } }
+    // Stable per-item UIDs so pointerInput NEVER resets during drag-to-reorder (zero lag, 120fps!)
+    var nextUid by remember { mutableIntStateOf(queue.size + 1) }
+    var localEntries by remember {
+        mutableStateOf(
+            queue.mapIndexed { idx, song -> QueueRowEntry(uid = (idx + 1).toLong(), song = song) }
+        )
+    }
+    var draggingUid by remember { mutableStateOf<Long?>(null) }
+    var dragStartIndex by remember { mutableIntStateOf(-1) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var editMode by remember { mutableStateOf(false) }
+
+    // Sync external queue changes into localEntries ONLY when not actively dragging
+    LaunchedEffect(queue) {
+        if (draggingUid != null) return@LaunchedEffect
+        val existingMatches = localEntries.size == queue.size &&
+            localEntries.indices.all { i -> localEntries[i].song.id == queue[i].id }
+        if (!existingMatches) {
+            var uidCounter = nextUid
+            localEntries = queue.map { song ->
+                QueueRowEntry(uid = (uidCounter++).toLong(), song = song)
+            }
+            nextUid = uidCounter
+        }
+    }
+
+    val entries = localEntries
+    val currentSongId = queue.getOrNull(currentIndex)?.id
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = currentIndex.coerceAtLeast(0),
     )
@@ -1002,77 +1054,87 @@ private fun QueueBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = TuneCloudSheetShape,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = Color(0xFF141518),
         dragHandle = { TuneCloudSheetDragHandle() },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(580.dp)
+                .height(600.dp)
                 .navigationBarsPadding(),
         ) {
-            // Expressive TuneCloud Obsidian Queue Header
+            // Clean Spotify-style Header: "Queue" + "Playing <Album>" + "Edit" pill
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f),
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(dynamicColors.accent.copy(alpha = 0.16f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = null,
-                            tint = dynamicColors.accent,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    Column {
+                    Text(
+                        text = tr(R.string.now_playing_queue),
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 23.sp,
+                        ),
+                        color = Color.White,
+                    )
+                    if (playingContextTitle.isNotBlank()) {
                         Text(
-                            text = tr(R.string.now_playing_queue),
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = "${tr(R.string.common_tracks_count, queue.size)} · ${formatDurationSec(totalDurationSec)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = tr(R.string.queue_playing_from, playingContextTitle),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                            color = Color.White.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Surface(
-                    onClick = onSaveAsPlaylist,
-                    enabled = queue.isNotEmpty(),
-                    shape = RoundedCornerShape(50),
-                    color = dynamicColors.accent.copy(alpha = 0.14f),
-                    border = BorderStroke(0.8.dp, dynamicColors.accent.copy(alpha = 0.34f)),
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    if (editMode && entries.isNotEmpty()) {
+                        Surface(
+                            onClick = onSaveAsPlaylist,
+                            shape = RoundedCornerShape(50),
+                            color = dynamicColors.accent.copy(alpha = 0.16f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Save,
+                                    contentDescription = null,
+                                    tint = dynamicColors.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = tr(R.string.queue_save_as_playlist),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = dynamicColors.accent,
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = { editMode = !editMode },
+                        shape = RoundedCornerShape(50),
+                        color = if (editMode) dynamicColors.accent else Color.White.copy(alpha = 0.11f),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Save,
-                            contentDescription = null,
-                            tint = dynamicColors.accent,
-                            modifier = Modifier.size(16.dp),
-                        )
                         Text(
-                            text = tr(R.string.queue_save_as_playlist),
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = dynamicColors.accent,
+                            text = tr(if (editMode) R.string.queue_done else R.string.queue_edit),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (editMode) dynamicColors.onAccent else Color.White,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
                 }
@@ -1080,192 +1142,282 @@ private fun QueueBottomSheet(
 
             Spacer(Modifier.height(6.dp))
 
+            // Flat, clean Spotify-like Queue List — ZERO pills/cards around rows, 120fps local-first drag!
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp),
             ) {
-                itemsIndexed(queue, key = { idx, s -> "${s.id}_$idx" }) { index, song ->
-                    val isDragging = draggingIndex == index
-                    val isCurrent = index == currentIndex
-                    val showNowPlayingLabel = isCurrent
-                    val showUpNextLabel = index == currentIndex + 1
+                itemsIndexed(entries, key = { _, e -> e.uid }) { index, entry ->
+                    val song = entry.song
+                    val isDragging = draggingUid == entry.uid
+                    val isCurrent = !isDragging && index == currentIndex && song.id == currentSongId
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (showNowPlayingLabel) {
-                            Text(
-                                text = tr(R.string.queue_now_playing_label),
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = dynamicColors.accent,
-                                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (isDragging) Modifier else Modifier.animateItem())
+                            .zIndex(if (isDragging) 20f else 0f)
+                            .graphicsLayer {
+                                translationY = if (isDragging) dragOffsetY else 0f
+                                scaleX = if (isDragging) 1.015f else 1f
+                                scaleY = if (isDragging) 1.015f else 1f
+                            }
+                            .background(
+                                if (isDragging) Color.White.copy(alpha = 0.09f) else Color.Transparent
                             )
-                        } else if (showUpNextLabel) {
-                            Row(
+                            .clickable(enabled = draggingUid == null) { onSelectIndex(index) }
+                            .height(64.dp)
+                            .padding(start = 18.dp, end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (editMode && !isCurrent) {
+                            IconButton(
+                                onClick = {
+                                    localEntries = entries.toMutableList().apply {
+                                        if (index in indices) removeAt(index)
+                                    }
+                                    onRemoveItem(index)
+                                },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 4.dp, end = 4.dp, top = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .padding(end = 6.dp)
+                                    .size(32.dp),
                             ) {
-                                Text(
-                                    text = tr(R.string.queue_up_next_label),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Text(
-                                    text = tr(R.string.queue_drag_hint),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                Icon(
+                                    imageVector = Icons.Rounded.RemoveCircleOutline,
+                                    contentDescription = tr(R.string.queue_remove),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
                         }
 
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .zIndex(if (isDragging) 10f else 0f)
-                                .graphicsLayer {
-                                    translationY = if (isDragging) dragOffsetY else 0f
-                                    scaleX = if (isDragging) 1.02f else 1f
-                                    scaleY = if (isDragging) 1.02f else 1f
-                                }
-                                .clip(RoundedCornerShape(if (isCurrent) 20.dp else 16.dp))
-                                .clickable { onSelectIndex(index) },
-                            shape = RoundedCornerShape(if (isCurrent) 20.dp else 16.dp),
-                            color = when {
-                                isDragging -> dynamicColors.accent.copy(alpha = 0.24f)
-                                isCurrent -> dynamicColors.accent.copy(alpha = 0.14f)
-                                else -> MaterialTheme.colorScheme.surfaceContainer
-                            },
-                            border = BorderStroke(
-                                width = if (isCurrent || isDragging) 1.dp else 0.7.dp,
-                                color = when {
-                                    isDragging -> dynamicColors.accent.copy(alpha = 0.65f)
-                                    isCurrent -> dynamicColors.accent.copy(alpha = 0.36f)
-                                    else -> hairline
-                                },
-                            ),
-                            shadowElevation = if (isDragging) 10.dp else 0.dp,
+                        CoverArtwork(
+                            coverArtId = song.coverArtId,
+                            coverArtUrl = coverUrlProvider(song.coverArtId),
+                            contentDescription = song.title,
+                            shape = RoundedCornerShape(7.dp),
+                            sizePx = 180,
+                            modifier = Modifier.size(48.dp),
+                        )
+
+                        Spacer(Modifier.width(14.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(if (isCurrent) 68.dp else 62.dp)
-                                    .padding(start = 6.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .pointerInput(index, queue.size) {
-                                            detectDragGestures(
-                                                onDragStart = {
-                                                    draggingIndex = index
+                                if (isCurrent) {
+                                    AnimatedEqBars(
+                                        isPlaying = isPlaying,
+                                        color = dynamicColors.accent,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                Text(
+                                    text = song.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 15.5.sp,
+                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
+                                    ),
+                                    color = if (isCurrent) dynamicColors.accent else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = song.artist,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                                color = Color.White.copy(alpha = 0.62f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Spacer(Modifier.width(8.dp))
+
+                        if (isCurrent) {
+                            // Clean circular Play/Pause button right on the active track row (like Spotify!)
+                            Surface(
+                                onClick = onTogglePlayPause,
+                                shape = CircleShape,
+                                color = Color.White,
+                                contentColor = Color(0xFF0E0F12),
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .size(38.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = tr(if (isPlaying) R.string.common_pause else R.string.common_play),
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            // Right-aligned 120fps drag handle (zero IPC calls while dragging!)
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .pointerInput(entry.uid) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                val startIdx = localEntries.indexOfFirst { it.uid == entry.uid }
+                                                if (startIdx >= 0) {
+                                                    draggingUid = entry.uid
+                                                    dragStartIndex = startIdx
                                                     dragOffsetY = 0f
                                                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                },
-                                                onDrag = { change, dragAmount ->
-                                                    change.consume()
-                                                    dragOffsetY += dragAmount.y
-                                                    val steps = (dragOffsetY / rowHeightPx).toInt()
-                                                    if (steps != 0) {
-                                                        val target = (draggingIndex + steps).coerceIn(0, queue.lastIndex)
-                                                        if (target != draggingIndex) {
-                                                            onMoveItem(draggingIndex, target)
-                                                            draggingIndex = target
-                                                            dragOffsetY -= steps * rowHeightPx
+                                                }
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                if (draggingUid != entry.uid) return@detectDragGestures
+                                                dragOffsetY += dragAmount.y
+                                                val steps = (dragOffsetY / rowHeightPx).toInt()
+                                                if (steps != 0) {
+                                                    val curIdx = localEntries.indexOfFirst { it.uid == entry.uid }
+                                                    if (curIdx >= 0) {
+                                                        val target = (curIdx + steps).coerceIn(0, localEntries.lastIndex)
+                                                        if (target != curIdx) {
+                                                            val mutable = localEntries.toMutableList()
+                                                            val item = mutable.removeAt(curIdx)
+                                                            mutable.add(target, item)
+                                                            localEntries = mutable
+                                                            dragOffsetY -= (target - curIdx) * rowHeightPx
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         }
                                                     }
-                                                },
-                                                onDragEnd = {
-                                                    draggingIndex = -1
-                                                    dragOffsetY = 0f
-                                                },
-                                                onDragCancel = {
-                                                    draggingIndex = -1
-                                                    dragOffsetY = 0f
-                                                },
-                                            )
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DragHandle,
-                                        contentDescription = tr(R.string.queue_drag),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(19.dp),
-                                    )
-                                }
-
-                                Spacer(Modifier.width(2.dp))
-                                Box(contentAlignment = Alignment.Center) {
-                                    CoverArtwork(
-                                        coverArtId = song.coverArtId,
-                                        coverArtUrl = coverUrlProvider(song.coverArtId),
-                                        contentDescription = song.title,
-                                        shape = RoundedCornerShape(12.dp),
-                                        sizePx = 180,
-                                        modifier = Modifier.size(if (isCurrent) 48.dp else 44.dp),
-                                    )
-                                    if (isCurrent) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(48.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(Color.Black.copy(alpha = 0.52f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            AnimatedEqBars(
-                                                isPlaying = isPlaying,
-                                                color = dynamicColors.accent,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.width(12.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = song.title,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                                        ),
-                                        color = if (isCurrent) dynamicColors.accent else MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = song.artist,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = formatDurationSec(song.durationSec),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                val endIdx = localEntries.indexOfFirst { it.uid == entry.uid }
+                                                val startIdx = dragStartIndex
+                                                draggingUid = null
+                                                dragStartIndex = -1
+                                                dragOffsetY = 0f
+                                                if (startIdx >= 0 && endIdx >= 0 && startIdx != endIdx) {
+                                                    onMoveItem(startIdx, endIdx)
+                                                }
+                                            },
+                                            onDragCancel = {
+                                                val endIdx = localEntries.indexOfFirst { it.uid == entry.uid }
+                                                val startIdx = dragStartIndex
+                                                draggingUid = null
+                                                dragStartIndex = -1
+                                                dragOffsetY = 0f
+                                                if (startIdx >= 0 && endIdx >= 0 && startIdx != endIdx) {
+                                                    onMoveItem(startIdx, endIdx)
+                                                }
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DragHandle,
+                                    contentDescription = tr(R.string.queue_drag),
+                                    tint = Color.White.copy(alpha = 0.56f),
+                                    modifier = Modifier.size(22.dp),
                                 )
-                                IconButton(
-                                    onClick = { onRemoveItem(index) },
-                                    modifier = Modifier.size(34.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = tr(R.string.queue_remove),
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
                             }
                         }
                     }
                 }
             }
+
+            // Bottom 3-Button Action Bar (Shuffle / Repeat / Timer) anchored cleanly at bottom
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF141518))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                QueueBottomActionTile(
+                    icon = Icons.Rounded.Shuffle,
+                    label = tr(R.string.common_shuffle),
+                    active = shuffleEnabled,
+                    accentColor = dynamicColors.accent,
+                    onClick = onToggleShuffle,
+                    modifier = Modifier.weight(1f),
+                )
+                QueueBottomActionTile(
+                    icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    label = tr(R.string.common_repeat),
+                    active = repeatMode != RepeatMode.OFF,
+                    accentColor = dynamicColors.accent,
+                    onClick = onCycleRepeat,
+                    modifier = Modifier.weight(1f),
+                )
+                QueueBottomActionTile(
+                    icon = Icons.Rounded.Timer,
+                    label = if (sleepTimerRemainingMs != null) {
+                        formatDurationMs(sleepTimerRemainingMs)
+                    } else {
+                        tr(R.string.queue_timer_short)
+                    },
+                    active = sleepTimerRemainingMs != null,
+                    accentColor = dynamicColors.accent,
+                    onClick = onOpenSleepTimer,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QueueBottomActionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg by animateColorAsState(
+        targetValue = if (active) accentColor.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f),
+        label = "queueTileBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (active) accentColor else Color.White.copy(alpha = 0.88f),
+        label = "queueTileFg",
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = bg,
+        modifier = modifier.height(64.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
