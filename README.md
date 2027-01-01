@@ -2,9 +2,9 @@
 
 <img src="docs/logo.svg" alt="TuneCloud Android logo" width="88" height="88" />
 
-# TuneCloud Android
+# TuneCloud App
 
-**Native Android music client for [TuneCloud](https://github.com/skippingclass/TuneCloud) and OpenSubsonic (`v1.16.1`) servers.**  
+**Expressive music player for [TuneCloud](https://github.com/skippingclass/TuneCloud) and OpenSubsonic (`v1.16.1`) servers.**  
 Built from scratch in **100% Jetpack Compose**, **Material 3 Expressive**, and **AndroidX Media3**.
 
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
