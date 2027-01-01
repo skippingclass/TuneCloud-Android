@@ -107,13 +107,13 @@
     <string name="playlist_remove_song">Remove from playlist</string>
 
     <!-- Now Playing, Mini Player, Lyrics, Queue, Sleep Timer -->
-    <string name="source_album">Playing from Album</string>
-    <string name="source_artist">Playing from Artist</string>
-    <string name="source_playlist">Playing from Playlist</string>
-    <string name="source_favorites">Playing from Favorites</string>
-    <string name="source_library">Playing from Library</string>
-    <string name="source_search">Playing from Search</string>
-    <string name="source_mix">Playing from Mix</string>
+    <string name="source_album">Playing from album</string>
+    <string name="source_artist">Playing from artist</string>
+    <string name="source_playlist">Playing from playlist</string>
+    <string name="source_favorites">Playing from favorites</string>
+    <string name="source_library">Playing from library</string>
+    <string name="source_search">Playing from search</string>
+    <string name="source_mix">Playing from mix</string>
     <string name="source_queue">Playing from</string>
     <string name="source_queue_title">Queue</string>
     <string name="now_playing_add_to_playlist">Add to playlist</string>

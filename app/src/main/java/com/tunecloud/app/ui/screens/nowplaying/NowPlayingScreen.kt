@@ -777,40 +777,26 @@ private fun EditorialArtworkPlayer(
                                 style = MaterialTheme.typography.headlineMedium.copy(fontSize = 25.sp),
                                 color = dynamicColors.onSurface,
                                 maxLines = 1,
-                                modifier = Modifier.basicMarquee(),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = !song.albumId.isNullOrBlank()) {
+                                        song.albumId?.let(onOpenAlbum)
+                                    }
+                                    .basicMarquee(),
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = song.artist,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = dynamicColors.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier
-                                        .weight(1f, fill = false)
-                                        .clickable(
-                                            enabled = song.artist.isNotBlank() || !song.artistId.isNullOrBlank(),
-                                            onClick = onTapArtists,
-                                        ),
-                                )
-                                if (song.album.isNotBlank()) {
-                                    Text(
-                                        text = "· ${song.album}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = dynamicColors.onSurfaceVariant.copy(alpha = 0.72f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .weight(1f, fill = false)
-                                            .clickable(enabled = !song.albumId.isNullOrBlank()) {
-                                                song.albumId?.let(onOpenAlbum)
-                                            },
-                                    )
-                                }
-                            }
+                            Text(
+                                text = song.artist,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = dynamicColors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(
+                                        enabled = song.artist.isNotBlank() || !song.artistId.isNullOrBlank(),
+                                        onClick = onTapArtists,
+                                    ),
+                            )
                         }
 
                         HeartBurstButton(
