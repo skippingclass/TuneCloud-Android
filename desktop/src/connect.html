@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="en" class="tune-design">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TuneCloud</title>
+  <style>
+    @font-face {
+      font-family: 'Google Sans Flex';
+      src: url('../assets/fonts/GoogleSansFlex.ttf') format('truetype');
+      font-weight: 100 1000;
+      font-style: normal;
+      font-display: swap;
+    }
+
+    :root {
+      color-scheme: dark;
+      --theme-bg: #000000;
+      --theme-panel-bg: rgba(10, 10, 12, 0.88);
+      --theme-primary: #ffffff;
+      --theme-secondary: #a1a1aa;
+      --text-primary: #f4f4f6;
+      --text-secondary: #a0a0aa;
+      --text-muted: #72737d;
+      --border-subtle: rgba(255, 255, 255, 0.07);
+      --border-input: rgba(255, 255, 255, 0.09);
+      --border-focus: rgba(255, 255, 255, 0.24);
+      --font-sans: 'Google Sans Flex', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      background-color: var(--theme-bg);
+      background-image:
+        radial-gradient(ellipse 70% 50% at 15% 0%, rgba(255, 255, 255, 0.032) 0%, transparent 65%),
+        radial-gradient(ellipse 60% 45% at 90% 100%, rgba(161, 161, 170, 0.022) 0%, transparent 60%);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-optical-sizing: auto;
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11", "ss01";
+      -webkit-font-smoothing: antialiased;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 368px;
+      padding: 0 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      animation: fadeSlide 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Authentic TuneCloud 3-bar brand mark from mix.css */
+    .brand-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+    }
+
+    .brand-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+    }
+
+    .brand-bars {
+      height: 22px;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+
+    .brand-bars i {
+      display: block;
+      width: 3.5px;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, var(--theme-primary), var(--theme-secondary));
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .brand-bars i:nth-child(2) {
+      height: 21px;
+    }
+
+    .brand-bars i:last-child {
+      height: 15px;
+    }
+
+    .brand-row:hover .brand-bars i:first-child {
+      animation: barWave 0.7s ease-in-out infinite alternate;
+    }
+
+    .brand-row:hover .brand-bars i:nth-child(2) {
+      animation: barWave 0.55s ease-in-out 0.1s infinite alternate;
+    }
+
+    .brand-row:hover .brand-bars i:last-child {
+      animation: barWave 0.65s ease-in-out 0.2s infinite alternate;
+    }
+
+    @keyframes barWave {
+      from { transform: scaleY(0.55); }
+      to { transform: scaleY(1.08); }
+    }
+
+    .brand-title {
+      font-size: 22px;
+      font-weight: 500;
+      letter-spacing: -0.025em;
+      color: #ffffff;
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--text-secondary);
+      line-height: 1.4;
+    }
+
+    /* TuneCloud glass-panel */
+    .glass-panel {
+      background: var(--theme-panel-bg);
+      backdrop-filter: blur(40px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .field-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      letter-spacing: 0;
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-icon {
+      position: absolute;
+      left: 13px;
+      color: var(--text-muted);
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+    }
+
+    .glass-input {
+      width: 100%;
+      height: 40px;
+      padding: 0 13px 0 38px;
+      border-radius: 12px;
+      border: 1px solid var(--border-input);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text-primary);
+      font-size: 13.5px;
+      font-weight: 400;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 180ms ease, background-color 180ms ease;
+    }
+
+    .glass-input.no-icon {
+      padding-left: 13px;
+    }
+
+    .glass-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .glass-input:focus {
+      border-color: var(--border-focus);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .recent-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .recent-chips:empty {
+      display: none;
+    }
+
+    .chip {
+      border: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.035);
+      color: var(--text-secondary);
+      font-size: 11.5px;
+      font-weight: 400;
+      font-family: inherit;
+      padding: 4px 10px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+    }
+
+    .chip:hover {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.075);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    /* TuneCloud sliding pill toggle */
+    .seg-track {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 3px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .seg-pill {
+      position: absolute;
+      top: 3px;
+      bottom: 3px;
+      left: 3px;
+      width: calc(50% - 3px);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.085);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+      pointer-events: none;
+    }
+
+    .seg-track[data-active="mpv"] .seg-pill {
+      transform: translateX(100%);
+    }
+
+    .seg-btn {
+      position: relative;
+      z-index: 1;
+      height: 34px;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      transition: color 180ms ease;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .seg-btn:hover {
+      color: #e4e4e7;
+    }
+
+    .seg-btn.active {
+      color: #ffffff;
+    }
+
+    .mpv-warn-badge {
+      display: none;
+      font-size: 10.5px;
+      color: #fb7185;
+      font-weight: 400;
+    }
+
+    .mpv-warn-badge.visible {
+      display: inline;
+    }
+
+    .engine-hint {
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .mpv-row {
+      display: none;
+    }
+
+    .mpv-row.visible {
+      display: flex;
+    }
+
+    .error-box {
+      display: none;
+      font-size: 12.5px;
+      font-weight: 400;
+      color: #fda4af;
+      background: rgba(244, 63, 94, 0.09);
+      border: 1px solid rgba(244, 63, 94, 0.2);
+      border-radius: 12px;
+      padding: 9px 12px;
+      line-height: 1.4;
+      word-break: break-word;
+    }
+
+    .error-box.visible {
+      display: block;
+    }
+
+    /* TuneCloud .tune-design .btn-primary */
+    .btn-primary {
+      width: 100%;
+      height: 41px;
+      margin-top: 2px;
+      padding: 0 16px;
+      border-radius: 12px;
+      border: none;
+      background: linear-gradient(100deg, #ffffff, #d4d4d8);
+      color: #141416;
+      font-size: 13.5px;
+      font-weight: 500;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: background 180ms ease, transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(100deg, #ffffff, #e4e4e7);
+    }
+
+    .btn-primary:active {
+      transform: scale(0.985);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="brand-header">
+      <div class="brand-row">
+        <span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        <h1 class="brand-title">TuneCloud</h1>
+      </div>
+      <p class="brand-sub">Connect to your server</p>
+    </div>
+
+    <div class="glass-panel">
+      <form id="connectForm">
+        <div class="field">
+          <label class="field-label" for="serverUrl">Server address</label>
+          <div class="input-wrap">
+            <span class="input-icon" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/>
+                <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/>
+                <path d="M2 12h20"/>
+              </svg>
+            </span>
+            <input id="serverUrl" class="glass-input" type="url" placeholder="https://music.example.com" autocomplete="url" autofocus required />
+          </div>
+          <div id="recentChips" class="recent-chips"></div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">Playback engine</span>
+          <div id="segTrack" class="seg-track" data-active="web">
+            <div class="seg-pill" aria-hidden="true"></div>
+            <button type="button" id="engWeb" class="seg-btn active">Web Audio</button>
+            <button type="button" id="engMpv" class="seg-btn">
+              <span>mpv</span>
+              <span id="mpvWarn" class="mpv-warn-badge">missing</span>
+            </button>
+          </div>
+          <p id="engineHint" class="engine-hint">Dual-deck 0ms gapless playback via built-in engine.</p>
+        </div>
+
+        <div id="mpvPathRow" class="field mpv-row">
+          <label class="field-label" for="customMpvPath">Custom mpv binary (optional)</label>
+          <input id="customMpvPath" class="glass-input no-icon" type="text" placeholder="Auto-detect" />
+        </div>
+
+        <p id="errorBanner" class="error-box"></p>
+
+        <button type="submit" id="submitBtn" class="btn-primary">
+          <span id="submitLabel">Continue</span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12h14"/>
+            <path d="m12 5 7 7-7 7"/>
+          </svg>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    let selectedEngine = 'web';
+    let mpvReady = false;
+    const urlInput = document.getElementById('serverUrl');
+    const mpvInput = document.getElementById('customMpvPath');
+    const mpvRow = document.getElementById('mpvPathRow');
+    const segTrack = document.getElementById('segTrack');
+    const engWeb = document.getElementById('engWeb');
+    const engMpv = document.getElementById('engMpv');
+    const mpvWarn = document.getElementById('mpvWarn');
+    const engineHint = document.getElementById('engineHint');
+    const chipsEl = document.getElementById('recentChips');
+    const banner = document.getElementById('errorBanner');
+    const submitBtn = document.getElementById('submitBtn');
+    const submitLabel = document.getElementById('submitLabel');
+
+    function setEngine(engine) {
+      selectedEngine = engine === 'mpv' ? 'mpv' : 'web';
+      segTrack.dataset.active = selectedEngine;
+      engWeb.classList.toggle('active', selectedEngine === 'web');
+      engMpv.classList.toggle('active', selectedEngine === 'mpv');
+      mpvRow.classList.toggle('visible', selectedEngine === 'mpv');
+      engineHint.textContent = selectedEngine === 'mpv'
+        ? (mpvReady
+          ? 'Bit-perfect PipeWire / WASAPI output via external mpv process.'
+          : 'mpv was not found on PATH — install mpv or set a binary path below.')
+        : 'Dual-deck 0ms gapless playback via built-in engine.';
+    }
+
+    engWeb.addEventListener('click', () => setEngine('web'));
+    engMpv.addEventListener('click', () => setEngine('mpv'));
+
+    function showError(msg) {
+      if (!msg) {
+        banner.classList.remove('visible');
+        banner.textContent = '';
+      } else {
+        banner.textContent = msg;
+        banner.classList.add('visible');
+      }
+    }
+
+    window.tunecloudConnect.getState().then((st) => {
+      mpvReady = Boolean(st.mpvAvailable);
+      mpvWarn.classList.toggle('visible', !mpvReady);
+      urlInput.value = st.config.serverUrl || '';
+      mpvInput.value = st.config.customMpvPath || '';
+      setEngine(st.config.audioEngine || 'web');
+      if (st.lastError) showError(st.lastError);
+
+      chipsEl.innerHTML = '';
+      (st.config.recentServers || []).forEach((u) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chip';
+        btn.textContent = u.replace(/^https?:\/\//, '');
+        btn.addEventListener('click', () => {
+          urlInput.value = u;
+          showError('');
+        });
+        chipsEl.appendChild(btn);
+      });
+    });
+
+    document.getElementById('connectForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      showError('');
+      submitBtn.disabled = true;
+      submitLabel.textContent = 'Connecting...';
+      try {
+        const res = await window.tunecloudConnect.testAndConnect({
+          serverUrl: urlInput.value.trim(),
+          audioEngine: selectedEngine,
+          customMpvPath: mpvInput.value.trim(),
+        });
+        if (!res.ok) {
+          showError(res.error || 'Could not reach TuneCloud server');
+          submitBtn.disabled = false;
+          submitLabel.textContent = 'Continue';
+        }
+      } catch (err) {
+        showError(err?.message || 'Connection failed');
+        submitBtn.disabled = false;
+        submitLabel.textContent = 'Continue';
+      }
+    });
+  </script>
+</body>
+</html>

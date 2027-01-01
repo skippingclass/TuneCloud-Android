@@ -1,0 +1,112 @@
+{
+  "name": "tunecloud-desktop",
+  "productName": "TuneCloud",
+  "version": "1.0.0",
+  "description": "Native Electron desktop client for self-hosted TuneCloud servers with mpv & Web Audio engines, MPRIS2, and System Tray",
+  "main": "src/main.js",
+  "private": true,
+  "license": "GPL-3.0",
+  "author": "skippingclass",
+  "scripts": {
+    "start": "electron .",
+    "dev": "TUNECLOUD_DEV=1 electron .",
+    "test": "node --test test/*.test.js",
+    "build:linux": "electron-builder --linux AppImage deb pacman",
+    "build:linux:appimage": "electron-builder --linux AppImage",
+    "build:win": "electron-builder --win nsis zip"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "xyz.skippingclass.tunecloud.desktop",
+    "productName": "TuneCloud",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/mpv",
+        "to": "mpv",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "linux": {
+      "executableName": "tunecloud",
+      "icon": "assets/icon.png",
+      "category": "AudioVideo;Audio;Player;",
+      "desktop": {
+        "entry": {
+          "Name": "TuneCloud",
+          "Comment": "Self-hosted music streaming desktop client",
+          "StartupWMClass": "TuneCloud"
+        }
+      },
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "pacman",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "deb": {
+      "depends": [
+        "libnotify4",
+        "libxtst6",
+        "libnss3"
+      ],
+      "recommends": [
+        "mpv"
+      ]
+    },
+    "win": {
+      "icon": "assets/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  },
+  "dependencies": {
+    "dbus-next": "^0.10.2"
+  }
+}

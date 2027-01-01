@@ -10,3 +10,7 @@
 .cxx
 *.jks
 *.keystore
+desktop/node_modules/
+desktop/dist/
+desktop/resources/mpv/*.exe
+desktop/resources/mpv/*.dll

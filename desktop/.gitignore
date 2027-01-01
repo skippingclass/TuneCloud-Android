@@ -1,0 +1,4 @@
+node_modules/
+dist/
+resources/mpv/mpv
+resources/mpv/mpv.exe
