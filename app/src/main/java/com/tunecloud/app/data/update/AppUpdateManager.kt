@@ -112,7 +112,7 @@ object ReleaseVersionComparator {
 
 /**
  * GitHub Releases OTA updater (similar to Spicy Lyrics Mobile):
- * - Checks `GET https://api.github.com/repos/skippingclass/TuneCloud-Android/releases/latest`.
+ * - Checks `GET https://api.github.com/repos/skippingclass/TuneCloud-App/releases/latest`.
  * - Compares SemVer against `BuildConfig.VERSION_NAME`, respecting user's skipped tag on silent checks.
  * - Downloads the release `.apk` into `cacheDir/updates/` with live byte progress and triggers
  *   Android's native package installer via `FileProvider`.
@@ -353,7 +353,7 @@ class AppUpdateManager @Inject constructor(
     }
 
     companion object {
-        private const val REPO = "skippingclass/TuneCloud-Android"
+        private const val REPO = "skippingclass/TuneCloud-App"
         private const val LATEST_RELEASE_URL = "https://api.github.com/repos/$REPO/releases/latest"
         private const val RELEASES_PAGE_URL = "https://github.com/$REPO/releases"
         private const val USER_AGENT = "TuneCloud-Android/${BuildConfig.VERSION_NAME}"

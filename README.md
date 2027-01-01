@@ -120,8 +120,8 @@ flowchart LR
 
 ### Clone, Test & Build
 ```bash
-git clone https://github.com/skippingclass/TuneCloud-Android.git
-cd TuneCloud-Android
+git clone https://github.com/skippingclass/TuneCloud-App.git
+cd TuneCloud-App
 
 # Run unit tests
 ./gradlew testDebugUnitTest
